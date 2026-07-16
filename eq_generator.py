@@ -1906,7 +1906,7 @@ class EarthquakeSequence:
         pprint.pprint(list(v.keys()))
     
     def _ruptures_on_vert_fault(self,L,W,A,D,M0,Mw,verbose,seed=1,stay_on_fault=True,
-                                rupture_interseismic=False,is_repeating_max=False,
+                                rupture_interseismic=False,is_fixed_max=False,
                                 center_loc='Uniform'):
         # Establish event details
         num_events = L.shape[0]
@@ -1927,7 +1927,7 @@ class EarthquakeSequence:
         
         # Establish a local coordinate system along width of fault where 0 is the center of 
         # coseismic width
-        if (is_repeating_max) & (self.fault_max_param=='Width'):
+        if (is_fixed_max) & (self.fault_max_param=='Width'):
             if above:
                 meanW_2 = np.mean(W)/2
                 if aw >= meanW_2:
@@ -1936,7 +1936,7 @@ class EarthquakeSequence:
                     wc = rng.uniform(low=-(self.fault._total_width/2 - (meanW_2-aw)),high=0.0,size=num_events)
             else:
                 wc = np.zeros(num_events)
-        elif is_repeating_max:
+        elif is_fixed_max:
             meanW_2 = np.mean(W)/2
             if above:
                 if aw >= meanW_2:
@@ -2017,7 +2017,7 @@ class EarthquakeSequence:
         zb = wb + (self.fault._fz[0,cix] + self.fault._total_width/2)
         
         # For lengths, coordinate system is from 0 to total length, in the direction of strikes
-        if (is_repeating_max) & (self.fault_max_param=='Length'):
+        if (is_fixed_max) & (self.fault_max_param=='Length'):
             # For repeating max events that are length limited, set the length center
             # of all events at 0
             lc = np.full(num_events,self.fault._total_length/2)
@@ -2101,7 +2101,7 @@ class EarthquakeSequence:
         return Events,SubEvents
 
     def _ruptures_on_vert_fault_af(self,L,W,A,D,M0,Mw,Mw_min,verbose,seed=1,stay_on_fault=True,
-                                rupture_interseismic=False,is_repeating_max=False,
+                                rupture_interseismic=False,is_fixed_max=False,
                                 center_loc='Uniform',t_offset=None,rad=None,
                                 parent=None):
         
@@ -2174,7 +2174,7 @@ class EarthquakeSequence:
         
         # Establish a local coordinate system along width of fault where 0 is the center of 
         # coseismic width
-        if (is_repeating_max) & (self.fault_max_param=='Width'):
+        if (is_fixed_max) & (self.fault_max_param=='Width'):
             if above:
                 meanW_2 = np.mean(W[pidx])/2
                 if aw >= meanW_2:
@@ -2183,7 +2183,7 @@ class EarthquakeSequence:
                     wc[pidx] = rng.uniform(low=-(self.fault._total_width/2 - (meanW_2-aw)),high=0.0,size=num_parents)
             else:
                 wc[pidx] = np.zeros(num_parents)
-        elif is_repeating_max:
+        elif is_fixed_max:
             meanW_2 = np.mean(W[pidx])/2
             if above:
                 if aw >= meanW_2:
@@ -2260,7 +2260,7 @@ class EarthquakeSequence:
         zb = wb + (self.fault._fz[0,cix] + self.fault._total_width/2)
         
         # For lengths, coordinate system is from 0 to total length, in the direction of strikes
-        if (is_repeating_max) & (self.fault_max_param=='Length'):
+        if (is_fixed_max) & (self.fault_max_param=='Length'):
             # For repeating max events that are length limited, set the length center
             # of all events at 0
             lc[pidx] = np.full(num_parents,self.fault._total_length/2)
@@ -2430,7 +2430,7 @@ class EarthquakeSequence:
         return Events,SubEvents,num_afs_orders   
     
     def _ruptures_on_fault(self,L,W,A,D,M0,Mw,verbose,seed=1,stay_on_fault=True,
-                            rupture_interseismic=False,is_repeating_max=False,
+                            rupture_interseismic=False,is_fixed_max=False,
                             center_loc='Uniform'):
         """
         Randomly places ruptures of given size on fault plane
@@ -2458,7 +2458,7 @@ class EarthquakeSequence:
         rupture_interseismic : boolean, optional
             Flag to allow ruptures to extend into interseismic fault panels.
             The default is False.
-        is_repeating_max : boolean, optional
+        is_fixed_max : boolean, optional
             Flag to indicate whether rutpures are repeating max type. The default is False.
         center_loc : str, optional
             Controls the distribution of center location sampling along fault length.
@@ -2515,7 +2515,7 @@ class EarthquakeSequence:
         rng = np.random.default_rng(seed=seed)
         
         
-        if (is_repeating_max) & (self.fault_max_param=='Length'):
+        if (is_fixed_max) & (self.fault_max_param=='Length'):
             # For repeating max events that are length limited, set the length center
             # of all events at 0
             lc = np.zeros(num_events)
@@ -2570,7 +2570,7 @@ class EarthquakeSequence:
         
         # Characteristic ruptures have a single width so this is simpler and are forced to not rupture
         # the interseismic portion
-        elif (stay_on_fault) & (not(rupture_interseismic)) & (is_repeating_max):
+        elif (stay_on_fault) & (not(rupture_interseismic)) & (is_fixed_max):
             # Similar procedure as for length, reduce bounds of range by mean half_width of ruptures
             # Find mean half width
             meanW_2 = np.mean(W)/2
@@ -2623,7 +2623,7 @@ class EarthquakeSequence:
             wc = rng.uniform(low=min_val,high=max_val,size=num_events)
         
         # Non repeating max ruptures that are restricted to the coseismic portion only 
-        elif (stay_on_fault) & (not(rupture_interseismic)) & (not(is_repeating_max)):
+        elif (stay_on_fault) & (not(rupture_interseismic)) & (not(is_fixed_max)):
             # Similar procedure as for length, reduce bounds of range by mean half_width of ruptures
             
             # Find mean half width within bins
@@ -2680,7 +2680,7 @@ class EarthquakeSequence:
                         wc[widx] = rng.uniform(low=x_vec[w_top_ix],high=x_vec[w_bot_ix],size=n)
         
         # Non repeating max ruptures that are allowed to rupture the interseismic section
-        elif (stay_on_fault) & (rupture_interseismic) & (not(is_repeating_max)):
+        elif (stay_on_fault) & (rupture_interseismic) & (not(is_fixed_max)):
             # Find mean half width within bins
             w_bins = np.logspace(np.log10(np.min(W-1)),np.log10(np.max(W+1)),50)
             wix = np.digitize(W,w_bins)-1
@@ -2887,7 +2887,7 @@ class EarthquakeSequence:
         return Events,SubEvents
     
     def _ruptures_on_fault_af(self,L,W,A,D,M0,Mw,Mw_min,verbose,seed=1,stay_on_fault=True,
-                              rupture_interseismic=False,is_repeating_max=False,
+                              rupture_interseismic=False,is_fixed_max=False,
                               center_loc='Uniform',t_offset=None,rad=None,
                               parent=None):
         """
@@ -2917,7 +2917,7 @@ class EarthquakeSequence:
         rupture_interseismic : boolean, optional
             Flag to allow ruptures to extend into interseismic fault panels.
             The default is False.
-        is_repeating_max : boolean, optional
+        is_fixed_max : boolean, optional
             Flag to indicate whether rutpures are repeating max type. The default is False.
         center_loc : str, optional
             Controls the distribution of center location sampling along fault length.
@@ -3004,7 +3004,7 @@ class EarthquakeSequence:
         wc = np.zeros(num_events)
         
         # Assign length centers for the parents
-        if (is_repeating_max) & (self.fault_max_param=='Length'):
+        if (is_fixed_max) & (self.fault_max_param=='Length'):
             # For repeating max events that are length limited, set the length center
             # of all events at 0
             lc[pidx] = np.zeros(num_parents)
@@ -3060,7 +3060,7 @@ class EarthquakeSequence:
         
         # Characteristic ruptures have a single width so this is simpler and are forced to not rupture
         # the interseismic portion
-        elif (stay_on_fault) & (not(rupture_interseismic)) & (is_repeating_max):
+        elif (stay_on_fault) & (not(rupture_interseismic)) & (is_fixed_max):
             # Similar procedure as for length, reduce bounds of range by mean half_width of ruptures
             # Find mean half width
             meanW_2 = np.mean(W[pidx])/2
@@ -3113,7 +3113,7 @@ class EarthquakeSequence:
             wc[pidx] = rng.uniform(low=min_val,high=max_val,size=num_parents)
         
         # Non repeating max ruptures that are restricted to the coseismic portion only 
-        elif (stay_on_fault) & (not(rupture_interseismic)) & (not(is_repeating_max)):
+        elif (stay_on_fault) & (not(rupture_interseismic)) & (not(is_fixed_max)):
             # Similar procedure as for length, reduce bounds of range by mean half_width of ruptures
             
             # Find mean half width within bins
@@ -3171,7 +3171,7 @@ class EarthquakeSequence:
                         wc[widx] = rng.uniform(low=x_vec[w_top_ix],high=x_vec[w_bot_ix],size=n)
         
         # Non repeating max ruptures that are allowed to rupture the interseismic section
-        elif (stay_on_fault) & (rupture_interseismic) & (not(is_repeating_max)):
+        elif (stay_on_fault) & (rupture_interseismic) & (not(is_fixed_max)):
             # Find mean half width within bins
             w_bins = np.logspace(np.log10(np.min(W-1)),np.log10(np.max(W+1)),50)
             wix = np.digitize(W,w_bins)-1
@@ -4343,12 +4343,12 @@ class EarthquakeSequence:
         return E,SE
         
     ## Generators
-    def generate_repeating_max_eq_sequence(self,T,dt,seed=1,constant_recurrence=True,stay_on_fault=True,rupture_interseismic=False,verbose=True,
+    def generate_fixed_max_mag_eq_sequence(self,T,dt,seed=1,constant_recurrence=True,stay_on_fault=True,rupture_interseismic=False,verbose=True,
                                             simulate_aftershocks=False,Mw_min=4,b_d = 1,delta_m_star = 1.25, c = 0.1, p = 1.25,d = 4,
                                             q = 1.35):
         """
-        Method for generating a repeating maximum earthquake sequence where every
-        earthquake that occurs will represent the maximum earthquake allowable by 
+        Method for generating an earthquake sequence where every earthquake 
+        that occurs will represent the maximum earthquake allowable by 
         the coseismic portion of the fault.
 
         Parameters
@@ -4417,7 +4417,7 @@ class EarthquakeSequence:
         """
         
         # Store sequence input parameters
-        self.eq_sequence_params = {'Type':'repeating_max',
+        self.eq_sequence_params = {'Type':'fixed_max',
                                    'T':T,
                                    'dt':dt,
                                    'seed':seed,
@@ -4470,11 +4470,11 @@ class EarthquakeSequence:
             if type(self.fault)==DippingFault:
                 E,SubEvents,num_afs_orders = self._ruptures_on_fault_af(L,W,A,D,M0,Mw,Mw_min,verbose,seed=seed,stay_on_fault=stay_on_fault,
                                                          rupture_interseismic=rupture_interseismic,
-                                                         is_repeating_max=True,
+                                                         is_fixed_max=True,
                                                          t_offset=t_offset,rad=rad,parent=parent)
             elif type(self.fault)==VerticalFault:
                 E,SubEvents,num_afs_orders = self._ruptures_on_vert_fault_af(L,W,A,D,M0,Mw,Mw_min,verbose,seed=seed,stay_on_fault=True,
-                                                           rupture_interseismic=rupture_interseismic,is_repeating_max=True,
+                                                           rupture_interseismic=rupture_interseismic,is_fixed_max=True,
                                                            t_offset=t_offset,rad=rad,parent=parent)
             
         else:
@@ -4486,10 +4486,10 @@ class EarthquakeSequence:
             # Map ruptures onto the fault
             if type(self.fault)==DippingFault:
                 E,SubEvents = self._ruptures_on_fault(L,W,A,D,M0,Mw,verbose,seed=seed,stay_on_fault=True,
-                                                       rupture_interseismic=False,is_repeating_max=True)
+                                                       rupture_interseismic=False,is_fixed_max=True)
             elif type(self.fault)==VerticalFault:
                 E,SubEvents = self._ruptures_on_vert_fault(L,W,A,D,M0,Mw,verbose,seed=seed,stay_on_fault=True,
-                                                           rupture_interseismic=False,is_repeating_max=True)
+                                                           rupture_interseismic=False,is_fixed_max=True)
             
         if verbose:
             print('Step 2 of 4: Calculation of rupture dimensions and locations completed')
@@ -4606,12 +4606,12 @@ class EarthquakeSequence:
             print('Step 4 of 4: Calculation of time of events completed')
     
     
-    def generate_repeating_eq_sequence(self,T,dt,Mw_event,seed=1,annual_rate_dist='Poisson',rate_variance_mag=5,
+    def generate_fixed_mag_eq_sequence(self,T,dt,Mw_event,seed=1,annual_rate_dist='Poisson',rate_variance_mag=5,
                                        stay_on_fault=True,rupture_interseismic=False,center_loc='Uniform',verbose=True,
                                        simulate_aftershocks=False,Mw_min=4,b_d = 1,delta_m_star = 1.25, c = 0.1, p = 1.25,d = 4,
                                        q = 1.35):
         """
-        Method for generating a repeating earthquake sequence where every
+        Method for generating an earthquake sequence where every
         earthquake that occurs will have a fixed magnitude based on the provided
         event moment magnitude (Mw_event), that will be randomly placed on 
         the fault.
@@ -4701,7 +4701,7 @@ class EarthquakeSequence:
         
         
         # Store sequence input parameters
-        self.eq_sequence_params = {'Type':'repeating',
+        self.eq_sequence_params = {'Type':'fixed',
                                    'T':T,
                                    'dt':dt,
                                    'Mw_event':Mw_event,
@@ -4759,12 +4759,12 @@ class EarthquakeSequence:
             if type(self.fault)==DippingFault:
                 E,SubEvents,num_afs_orders = self._ruptures_on_fault_af(L,W,A,D,M0,Mw,Mw_min,verbose,seed=seed,stay_on_fault=stay_on_fault,
                                                          rupture_interseismic=rupture_interseismic,
-                                                         center_loc=center_loc,is_repeating_max=False,
+                                                         center_loc=center_loc,is_fixed_max=False,
                                                          t_offset=t_offset,rad=rad,parent=parent)
             elif type(self.fault)==VerticalFault:
                 E,SubEvents,num_afs_orders = self._ruptures_on_vert_fault_af(L,W,A,D,M0,Mw,Mw_min,verbose,seed=seed,stay_on_fault=stay_on_fault,
                                                            rupture_interseismic=rupture_interseismic,
-                                                           center_loc=center_loc,is_repeating_max=False,
+                                                           center_loc=center_loc,is_fixed_max=False,
                                                            t_offset=t_offset,rad=rad,parent=parent)
                 
             
@@ -4779,11 +4779,11 @@ class EarthquakeSequence:
             if type(self.fault)==DippingFault:
                 E,SubEvents = self._ruptures_on_fault(L,W,A,D,M0,Mw,verbose,seed=seed,stay_on_fault=stay_on_fault,
                                                        rupture_interseismic=rupture_interseismic,
-                                                       center_loc=center_loc,is_repeating_max=False)
+                                                       center_loc=center_loc,is_fixed_max=False)
             elif type(self.fault)==VerticalFault:
                 E,SubEvents = self._ruptures_on_vert_fault(L,W,A,D,M0,Mw,verbose,seed=seed,stay_on_fault=stay_on_fault,
                                                            rupture_interseismic=rupture_interseismic,
-                                                           center_loc=center_loc,is_repeating_max=False)
+                                                           center_loc=center_loc,is_fixed_max=False)
             
         
         if verbose:
@@ -4956,12 +4956,12 @@ class EarthquakeSequence:
         if verbose:
             print('Step 4 of 4: Calculation of time of events completed')
 
-    def generate_random_eq_sequence(self,T,dt,num_events=10000,seed=1,freq_moment_dist='TrPR',
-                                    Mw_min=4.0,Mw_max=None,Mw_cm=None,Mw_x=None,Mw_c=None,beta=2/3,over_max='remove',
-                                    fill_method='repeat',annual_rate_dist='Poisson',rate_variance_mag=5,
-                                    stay_on_fault=True,rupture_interseismic=False,center_loc='Uniform',verbose=True,
-                                    simulate_aftershocks=False,b_d = 1,delta_m_star = 1.25, 
-                                    c = 0.1, p = 1.25,d = 4,q = 1.35):
+    def generate_variable_mag_eq_sequence(self,T,dt,num_events=10000,seed=1,freq_moment_dist='TrPR',
+                                        Mw_min=4.0,Mw_max=None,Mw_cm=None,Mw_x=None,Mw_c=None,beta=2/3,over_max='remove',
+                                        fill_method='repeat',annual_rate_dist='Poisson',rate_variance_mag=5,
+                                        stay_on_fault=True,rupture_interseismic=False,center_loc='Uniform',verbose=True,
+                                        simulate_aftershocks=False,b_d = 1,delta_m_star = 1.25, 
+                                        c = 0.1, p = 1.25,d = 4,q = 1.35):
         """
         Method for generating a pseudo-random earthquake sequence where earthquake 
         magnitudes will vary between a provided minimum (Mw_min) and
@@ -5105,7 +5105,7 @@ class EarthquakeSequence:
         """
         
         # Store sequence input parameters
-        self.eq_sequence_params = {'Type':'random',
+        self.eq_sequence_params = {'Type':'variable',
                                    'T':T,
                                    'dt':dt,
                                    'num_events':num_events,
@@ -5270,12 +5270,12 @@ class EarthquakeSequence:
             if type(self.fault)==DippingFault:
                 E,SubEvents,num_afs_orders = self._ruptures_on_fault_af(L,W,A,D,M0,Mw,Mw_min,verbose,seed=seed,stay_on_fault=stay_on_fault,
                                                          rupture_interseismic=rupture_interseismic,
-                                                         center_loc=center_loc,is_repeating_max=False,
+                                                         center_loc=center_loc,is_fixed_max=False,
                                                          t_offset=t_offset,rad=rad,parent=parent)
             elif type(self.fault)==VerticalFault:
                 E,SubEvents,num_afs_orders = self._ruptures_on_vert_fault_af(L,W,A,D,M0,Mw,Mw_min,verbose,seed=seed,stay_on_fault=stay_on_fault,
                                                            rupture_interseismic=rupture_interseismic,
-                                                           center_loc=center_loc,is_repeating_max=False,
+                                                           center_loc=center_loc,is_fixed_max=False,
                                                            t_offset=t_offset,rad=rad,parent=parent) 
                 
             
@@ -5286,11 +5286,11 @@ class EarthquakeSequence:
             if type(self.fault)==DippingFault:
                 E,SubEvents = self._ruptures_on_fault(L,W,A,D,M0,Mw,verbose,seed=seed,stay_on_fault=stay_on_fault,
                                                        rupture_interseismic=rupture_interseismic,
-                                                       center_loc=center_loc,is_repeating_max=False)
+                                                       center_loc=center_loc,is_fixed_max=False)
             elif type(self.fault)==VerticalFault:
                 E,SubEvents = self._ruptures_on_vert_fault(L,W,A,D,M0,Mw,verbose,seed=seed,stay_on_fault=stay_on_fault,
                                                            rupture_interseismic=rupture_interseismic,
-                                                           center_loc=center_loc,is_repeating_max=False)            
+                                                           center_loc=center_loc,is_fixed_max=False)            
             
         
         if verbose:
@@ -5980,7 +5980,7 @@ class EarthquakeSequence:
         T_cm = self.Events['Cumulative_Time'][nidx]
         M0_cum = np.cumsum(M0)
         
-        if self.eq_sequence_params['Type']=='repeating_max':
+        if self.eq_sequence_params['Type']=='fixed_max':
             # Define event size
             M0_char = _eq_magnitude_to_moment(self.fault_Mw_max)
             # Extrapolate rupture details for each earthquake based on scalar seismic moment
