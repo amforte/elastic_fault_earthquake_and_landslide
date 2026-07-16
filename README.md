@@ -1,1 +1,1 @@
-# elastic_fault_earthquake_and_landslide
+# EFEL (Elastic Fault, Earthquake, and Landslide) Model for Landlab
