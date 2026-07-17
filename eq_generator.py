@@ -1889,18 +1889,7 @@ class EarthquakeSequence:
             else:
                 raise ValueError('Value provided to num_cores must be an integer')
         
-    ## IO and utilities for the object
-    def save_eq_sequence(self,file_name):
-        fname = os.path.join(file_name+'.pkl')
-        with open(fname,'wb') as f:
-            pickle.dump(self,f)
-
-    def load_eq_sequence(self,file_name):
-        fname = os.path.join(file_name+'.pkl')
-        with open(fname,'rb') as f:
-            eqObj=pickle.load(f)
-        return eqObj
-    
+    # Dump variable names
     def variable_names(self):
         v = vars(self)
         pprint.pprint(list(v.keys()))
