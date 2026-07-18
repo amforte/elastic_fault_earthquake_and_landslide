@@ -3342,8 +3342,10 @@ class EarthquakeSequence:
                     # Update lengths and other values
                     event_idx = np.logical_and(np.isin(event_id,events_that_include_off_fault),W>0)
                     event_idx0 = np.logical_and(np.isin(event_id,events_that_include_off_fault),W==0)
-                    L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = _leonard14_scaling(self.fault._fault_type,W=W[event_idx])
-                    L[event_idx0]=0; A[event_idx0]=0; D[event_idx0]=0; M0[event_idx0]=0
+                    if np.sum(event_idx)>0:
+                        L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = _leonard14_scaling(self.fault._fault_type,W=W[event_idx])
+                    if np.sum(event_idx0)>0:
+                        L[event_idx0]=0; A[event_idx0]=0; D[event_idx0]=0; M0[event_idx0]=0
                     # Update half lengths of rupture
                     ll = lc - L/2
                     lr = lc + L/2
