@@ -5661,11 +5661,13 @@ class EarthquakeSequence:
   
         ax1.set_xlabel('Seismic Moment (N-m)')
         ax1.set_ylabel('Earthquake Cumulative Number')
+        ax1.set_xlim((_eq_magnitude_to_moment(m_bins[0]),_eq_magnitude_to_moment(m_bins[-1])))
         ax1.set_yscale('log')
         ax1.set_xscale('log')
         
         ax2 = ax1.twiny()
         ax2.set_xlabel('Moment Magnitude',color='k')
+        ax2.set_xlim((m_bins[0],m_bins[-1]))
         
         ax3=f1.add_subplot(2,2,3)
         ax3.set_xlabel('Return Time (a)')
@@ -5708,8 +5710,12 @@ class EarthquakeSequence:
         scale = (self.model_time/1000)/m_bin_centers[-1]
 
         
-        im1=plt.imshow(im,origin='lower',aspect=scale,
-                       extent=(self.dt/1000,self.model_time/1000,m_bin_centers[0],m_bin_centers[-1]),cmap=cmap)
+        if num_mag_bins>1:
+            im1=plt.imshow(im,origin='lower',aspect=scale,
+                           extent=(self.dt/1000,self.model_time/1000,m_bin_centers[0],m_bin_centers[-1]),cmap=cmap)
+        else:
+            im1=plt.imshow(im,origin='lower',aspect=scale,
+                           extent=(self.dt/1000,self.model_time/1000,m_bins[0],m_bins[-1]),cmap=cmap)
         plt.xlabel('Model Time (ka)')
         plt.ylabel('Moment Magnitude')
         cbar = plt.colorbar(im1,ax=ax,orientation='horizontal')
