@@ -22,4 +22,11 @@ All of the components are designed to work with Landlab(https://github.com/landl
 
 Additionally, the DippingFault, VerticalFault, and EarthquakeSequence component makes use of the okada4py (https://github.com/jolivetr/okada4py) repository and requires a compiled and functional version of okada4py that is on the path within the environment being used to run any models using these components.
 
+## Tutorials
+There are four different Jupyter Notebooks that serve as tutorials for the components.
+* Tutorial I provides a background on elastic dislocations and some usage of the okada4py codes that the components use to solve for surface deformation
+* Tutorial II introduces the DippingFault and VerticalFault components
+* Tutorial III introduces the EarthquakeSequence component
+* Tutorial IV introduces the CoseismicLandslider component
+
 
