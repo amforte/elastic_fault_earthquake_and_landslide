@@ -679,8 +679,14 @@ class CoseismicLandslider:
             critical acceleration, and Newmark displacements (and store these as fields within the grid), but will not 
             use these to identify critical nodes and then generate and route landslides. This option is included primarily 
             if the user wishes to generate landslides based on Newmark displacements through an alternative routine or is
-            only interested in one of the input datasets (e.g., spectral accelerations) and not actually modifying the topography
-            with landslides. The default option is True.
+            only interested in one of the input datasets (e.g., spectral accelerations) and not actually modifying the 
+            topography with landslides. The default option is True.
+        store_event_details: boolean, optional
+            Flag to indicate whether you want to store a dictionary within the CoseismicLandslider instance named 'EventDetails'
+            that will store the values of all nodes in the Landlab grid for the various intermediate steps up to identifying
+            the location of critical slip nodes (e.g., peak ground acceleration, etc.) for each earthquake within that timestep.
+            This dictionary is reset at the beginning of each call of 'run_one_step', so if you wish to use or store the outputs
+            as stored in this dictionary, this must be done within the model loop. The default is False.
         random : boolean, optional
             All of the GMPEs calculate a median peak ground acceleration and a variance on that peak ground acceleration
             where the variance reflects a variety of uncertainties. If set to true, instead of the peak ground acceleration
