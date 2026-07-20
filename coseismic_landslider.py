@@ -543,7 +543,8 @@ class CoseismicLandslider:
                  min_newmark_disp=5,
                  use_magnitude=False,porosity=0,allow_non_seismogenic_LS=False,
                  fraction_fines_LS=0,landslides_return_time=1e5,Mw_min=None,
-                 store_LS_dict=False,
+                 store_LS_dict=False,include_landslide_locations=False,
+                 perform_landslides=True,store_event_details=False,
                  random=False,seed=None):
         """
         
@@ -665,7 +666,21 @@ class CoseismicLandslider:
         store_LS_dict : boolean, optional
             Flag to initiate the storage of landslide information in a dictionary (True) or not (False). If 
             set to True, then a dictionary tracking the event id, magnitude, critical sliding nodes, area of landslides,
-            volumes of landslides, and volumes of sediment within each landslide. The default is False.
+            volumes of landslides, and volumes of sediment within each landslide will be stored within the instance.
+            The default is False.
+        include_landslide_locations : boolean, optional
+            Flag to include lists of nodes of both the landslide source areas and the landslide runout areas within 
+            the stored landslide dictionary. This is optional because these node lists can become long, so this is mainly
+            a memory management option if the landslide dictionary is becoming too larger. This parameter is ignored if 
+            'store_LS_dict' is False. The default value is False.
+        perform_landslides: boolean, optional
+            Flag to indicate whether you want to identify and route landslides using the BedrockLandslider. Setting this
+            to False will still calculate the peak ground accelerations (and spectral accelerations), factor of safety,
+            critical acceleration, and Newmark displacements (and store these as fields within the grid), but will not 
+            use these to identify critical nodes and then generate and route landslides. This option is included primarily 
+            if the user wishes to generate landslides based on Newmark displacements through an alternative routine or is
+            only interested in one of the input datasets (e.g., spectral accelerations) and not actually modifying the topography
+            with landslides. The default option is True.
         random : boolean, optional
             All of the GMPEs calculate a median peak ground acceleration and a variance on that peak ground acceleration
             where the variance reflects a variety of uncertainties. If set to true, instead of the peak ground acceleration
@@ -708,6 +723,9 @@ class CoseismicLandslider:
         self.landslides_return_time = landslides_return_time
         self.Mw_min = Mw_min
         self.store_LS_dict = store_LS_dict
+        self.include_landslide_locations = include_landslide_locations
+        self.perform_landslides = perform_landslides
+        self.store_event_details = store_event_details
         self.random = random
         self.seed = seed
         
@@ -816,12 +834,23 @@ class CoseismicLandslider:
         
         # Generate an empty dictionary for storage if initiated
         if self.store_LS_dict:
-            self.Landslides = {'Event_ID':[],
-                               'Magnitude':[],
-                               'Critical_Nodes':[],
-                               'Areas':[],
-                               'Volumes':[],
-                               'Sed_Volumes':[]}
+            if self.include_landslide_locations:
+                self.Landslides = {'Event_ID':[],
+                   'Magnitude':[],
+                   'Critical_Nodes':[],
+                   'Landslide_Source_Nodes':[],
+                   'Landslide_Runout_Nodes':[],
+                   'Areas':[],
+                   'Volumes':[],
+                   'Sed_Volumes':[]}
+                
+            else:
+                self.Landslides = {'Event_ID':[],
+                                   'Magnitude':[],
+                                   'Critical_Nodes':[],
+                                   'Areas':[],
+                                   'Volumes':[],
+                                   'Sed_Volumes':[]}
         
         # If Mw_min is None, set to negative infinity so that all earthquakes will be considered   
         if self.Mw_min==None:
@@ -2355,7 +2384,6 @@ class CoseismicLandslider:
         
         self.grid.at_node['newmark__displacement'] = DN
         self.grid.at_node['acceleration__ratio'] = ac_amax
-        # self.grid.at_node['critical__nodes'] = DN>self.min_newmark_disp
         
     def _calc_Newmark_displacements_M(self,event_id):
         """
@@ -2409,9 +2437,34 @@ class CoseismicLandslider:
         
     def run_one_step(self,dt):
         
-        # Grab the events that occur in this timeste
+        # Grab the events that occur in this timestep
         eto = self.eq.events_to_occur
-        
+
+        # Check whether landslides will be performed and if not, prepare a basic dictionary for storing the information
+        if self.store_event_details:
+            self.EventDetails = {'Event_ID':[],
+                                 'Factor_of_Safety':[],
+                                 'Peak_Ground_Acceleration':[],
+                                 'Critical_Acceleration':[],
+                                 'Acceleration_Ratio':[],
+                                 'Newmark_Displacement':[]
+                                }
+            if self.store_spectral_accelerations:
+                if self._gmpe_model=='cy08':
+                    self.EventDetails['Peak_Ground_Velocity']=[]
+                    for i in range(len(self._period)-2):
+                        nm = str(self._period[i+2])+'_Spectral_Acceleration'
+                        self.EventDetails[nm] = []
+                if self._gmpe_model=='aea16':
+                    for i in range(len(self._period)-1):
+                        nm = str(self._period[i+1])+'_Spectral_Acceleration'
+                        self.EventDetails[nm] = []
+                if self._gmpe_model=='pea11':
+                    for i in range(len(self._period)-1):
+                        nm = str(self._period[i+1])+'_Spectral_Acceleration'
+                        self.EventDetails[nm] = []
+                    
+
         for i in range(len(eto)):
             # Check to see if event magnitude exceeds minimum, if defined
             Mw = self.eq.Events['Magnitude'][self.eq.Events['Event_ID']==eto[i]]
@@ -2427,35 +2480,66 @@ class CoseismicLandslider:
                 else:
                     self._calc_Newmark_displacements()
                 
-                # Adapt from BedrockLandslider to only consider downstream most node that exceeds
-                # the minimum newmark displacement
-                sliding_nodes = self.grid.at_node['newmark__displacement'] > self.min_newmark_disp
-                ix = np.unique(self.grid.at_node["flow__receiver_node"][np.where(sliding_nodes)])
-                # Remove any nodes that are on the boundary
-                ix = ix[~self.grid.node_is_boundary(ix)]
-                    
-                # # Convert any nodes that are critical to node numbers
-                # ix = np.where(self.grid.at_node['critical__nodes'],)[0]
-                # # Remove any nodes that are on the boundary
-                # ix = ix[~self.grid.node_is_boundary(ix)]
-                
-                if ix.shape[0]>0:
-                    # Set as critical nodes within the internal bedrock landslider 
-                    # instance
-                    self.ix = ix
-                    self.hy._critical_sliding_nodes=ix
-                    # Run
-                    self.hy.run_one_step(dt)
-                
-                    
-                    # Generate an empty dictionary for storage if initiated
-                    if self.store_LS_dict:
-                        self.Landslides['Event_ID'].append(eto[i])
-                        self.Landslides['Magnitude'].append(Mw)
-                        self.Landslides['Critical_Nodes'].append(ix)
-                        self.Landslides['Areas'].append(np.array(self.hy.landslides_size) * self.grid.dx**2)
-                        self.Landslides['Volumes'].append(self.hy.landslides_volume)
-                        self.Landslides['Sed_Volumes'].append(self.hy.landslides_volume_sed)
+                if self.perform_landslides:
+                    # Adapt from BedrockLandslider to only consider downstream most node that exceeds
+                    # the minimum newmark displacement
+                    sliding_nodes = self.grid.at_node['newmark__displacement'] > self.min_newmark_disp
+                    ix = np.unique(self.grid.at_node["flow__receiver_node"][np.where(sliding_nodes)])
+                    # Remove any nodes that are on the boundary
+                    ix = ix[~self.grid.node_is_boundary(ix)]
+                        
+                    if ix.shape[0]>0:
+                        # Set as critical nodes within the internal bedrock landslider 
+                        # instance
+                        self.ix = ix
+                        self.hy._critical_sliding_nodes=ix
+                        # Run
+                        self.hy.run_one_step(dt)
+
+                        if self.include_landslide_locations:
+                            # Determine the nodes from which landslides are sourced and where they runout to
+                            ls_src_nodes = self.grid.nodes.ravel()[self.grid.at_node['landslide__erosion']>0]
+                            ls_rnt_nodes = self.grid.nodes.ravel()[self.grid.at_node['landslide__deposition']>0]
+
+                        # Generate an empty dictionary for storage if initiated
+                        if self.store_LS_dict:
+                            self.Landslides['Event_ID'].append(eto[i])
+                            self.Landslides['Magnitude'].append(Mw)
+                            self.Landslides['Critical_Nodes'].append(ix)
+                            self.Landslides['Areas'].append(np.array(self.hy.landslides_size) * self.grid.dx**2)
+                            self.Landslides['Volumes'].append(self.hy.landslides_volume)
+                            self.Landslides['Sed_Volumes'].append(self.hy.landslides_volume_sed)
+
+                            if self.include_landslide_locations:
+                                self.Landslides['Landslide_Source_Nodes'].append(ls_src_nodes)
+                                self.Landslides['Landslide_Runout_Nodes'].append(ls_rnt_nodes)
+
+                if self.store_event_details:
+                    # Store outputs in dictionary
+                    self.EventDetails['Event_ID'].append(eto[i])
+                    self.EventDetails['Factor_of_Safety'].append(self.grid.at_node['factor_of__safety'])
+                    self.EventDetails['Peak_Ground_Acceleration'].append(self.grid.at_node['peak_ground__acceleration'])
+                    self.EventDetails['Critical_Acceleration'].append(self.grid.at_node['critical__acceleration'])
+                    self.EventDetails['Acceleration_Ratio'].append(self.grid.at_node['acceleration__ratio'])
+                    self.EventDetails['Newmark_Displacement'].append(self.grid.at_node['newmark__displacement'])
+                    if self.store_spectral_accelerations:
+                        if self._gmpe_model=='cy08':
+                            self.EventDetails['Peak_Ground_Velocity'].append(self.grid.at_node['peak_ground__velocity'])
+                            for i in range(len(self._period)-2):
+                                nm = str(self._period[i+2])+'_Spectral_Acceleration'
+                                nmg = str(self._period[i+2])+'_spectral__acceleration'
+                                self.EventDetails[nm].append(self.grid.at_node[nmg])
+                        if self._gmpe_model=='aea16':
+                            for i in range(len(self._period)-1):
+                                nm = str(self._period[i+1])+'_Spectral_Acceleration'
+                                nmg = str(self._period[i+1])+'_spectral__acceleration'
+                                self.EventDetails[nm].append(self.grid.at_node[nmg])
+                        if self._gmpe_model=='pea11':
+                            for i in range(len(self._period)-1):
+                                nm = str(self._period[i+1])+'_Spectral_Acceleration'
+                                nmg = str(self._period[i+1])+'_spectral__acceleration'
+                                self.EventDetails[nm].append(self.grid.at_node[nmg])
+
                 
         # Run non-seismogenic landslides if turned on
         if self.allow_non_seismogenic_LS:
