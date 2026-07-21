@@ -1,4 +1,5 @@
-# EFEL (Elastic Fault, Earthquake, and Landslide) Model for Landlab 
+# EFEL (Elastic Fault, Earthquake, and Landslide) Model v1.0 for Landlab 
+Written by Adam M. Forte - Department of Geology & Geophysics, Louisiana State University
 
 Set of components for use in Landlab for generating faults of variable geometry and simulating surface deformation resultant from interseismic creep and coseismic deformation using elastic dislocations with a model for coseismic landslides. 
 
@@ -18,9 +19,9 @@ Component for generating earthquake catalogs and also for simulating surface def
 Component for calculating location of expected coseismic landslides resultant from earthquakes. Component will also fail and route material expected to fail during an earthquake.
 
 ## Dependencies
-All of the components are designed to work with Landlab(https://github.com/landlab/landlab) and requires a functioning installation of Landlab that is on the path within the environment being used to run any models using these components. 
+All of the components are designed to work with [Landlab](https://github.com/landlab/landlab) and requires a functioning installation of Landlab that is on the path within the environment being used to run any models using these components. 
 
-Additionally, the DippingFault, VerticalFault, and EarthquakeSequence component makes use of the okada4py (https://github.com/jolivetr/okada4py) repository and requires a compiled and functional version of okada4py that is on the path within the environment being used to run any models using these components.
+Additionally, the DippingFault, VerticalFault, and EarthquakeSequence component makes use of the [okada4py](https://github.com/jolivetr/okada4py) repository and requires a compiled and functional version of okada4py that is on the path within the environment being used to run any models using these components.
 
 ## Tutorials
 There are four different Jupyter Notebooks that serve as tutorials for the components.
@@ -29,4 +30,51 @@ There are four different Jupyter Notebooks that serve as tutorials for the compo
 * Tutorial III introduces the EarthquakeSequence component
 * Tutorial IV introduces the CoseismicLandslider component
 
+## Citations
+If you're using any of these component in a publication, please at minimum cite the paper that documents the components and the repository for okada4py:
 
+1. A.M. Forte, In Review, EFEL 1.0: A set of components for Landlab to simulate landscape evolution from fault creep, earthquakes, and coseismic landslides with elastic dislocations. Geosci Model Dev
+
+2. Romain Jolivet. (2024). jollivetr/okada4py: First release (1.0.0). Zenodo. https://doi.org/10.5281/zenodo.14170827
+
+If you're using the CoseismicLandslider, please also cite:
+
+3. Campforts B., Shobe C.M., Steer P., Vanmaercke M., Lague D., Braun J., (2020) HyLands 1.0: a hybrid landscape evolution model to simulate the impact of landslides and landslide-derived sediment on landscape evolution. Geosci Model Dev: 13(9):3863–86. https://dx.doi.org/10.5194/esurf-6-1-2018
+
+It also would be a good practice to cite the underlying publications that presented models that were adapted within the EFEL components:
+
+4. Okada, Y. (1992), Internal deformation due to shear and tensile faults in a half-space, Bulletin of the Seismological Society of America, 82(2), 1018-1040
+
+If using topographic correction:
+
+5. Langer, L., Ragon, T., Sladen, A., Tromp, J. (2020), Impact of topography on earthquake static slip estimates, Tectonophysics, 791, 228566
+
+If using the EarthquakeSequence component:
+
+6. Kagan, Y.Y. (2002). Seismic moment distribution revisited: I. Statistical results, Geophyiscal Journal International, 148(3), 520-541
+     
+7. Kagan, Y.Y., Jackson, D.D. (2000). Probabilistic forecasting of earthquakes,Geophyiscal Journal International, 143(2), 438-453
+     
+8. Leonard, M. (2014). Self-Consistent Earthquake Fault-Scaling Relations: Update and Extension to Stable Continental Strike-Slip Faults, Bulletin of the Seismological Society of America, 104(6), 2953-2965
+
+If using including aftershocks in an earthquake sequence:
+
+9. Turcotte, D.L., Holliday, J.R., Rundel, J.B. (2007). BASS, an alternative to ETAS, Geophysical Research Letters, 34(12), 2007GL029696
+
+If using the CoseismicLandslider:
+
+10. Jibson, R.W. (2007) Regression models for estimating coseismic landslide displacement. Engineering Geology: 91(2-4): 209-218. https://doi.org/10.1016/j.enggeo.2007.01.013
+    
+11. Iwahashi, J., Pike, R.J. (2007) Automated classifications of topography from DEMs by an unsupervised nested-means algorithm and a three-part geometric signature. Geomorphology: 86(3-4): 409-444. https://doi.org/10.1016/j.geomorph.2006.09.012
+    
+12. Yong, A., Hough, S.E., Iwahashi, J., Braverman, A. (2012) A Terrain-Based Site-Conditions Map of California with Implications for the Contiguous United States. Bulletin of the Seismological Society of America: 102(1):114-128. https://doi.org/10.1785/0120100262
+    
+13. Yong, A. (2016) Comparison of Measured and Proxy-Based V_S30 Values inCalifornia. Earthquake Spectra: 32(1): 171-192. https://doi.org/10.1193/013114EQS025M
+    
+14. Allen, T.I., Wald, D.J. (2009) On the Use of High-Resolution Topographic Data as a Proxy for Seismic Site Conditions (VS30). Bulletin of the Seismological Society of America: 99(2A): 935-943. https://doi.org/10.1785/0120080255
+    
+15. Chiou, B.S.-J., Youngs, R.R. (2008) An NGA Model for the Average Horizontal Component of Peak Ground Motion and Response Spectra. Earthquake Spectra: 24(1): 173-215. https://doi.org/10.1193/1.2894832
+    
+16. Abrahamson, N., Gregor, N., Addo, K. (2016) BC Hydro Ground Motion Prediction Equations for Subduction Earthquakes. Earthquake Spectra: 32(1): 23-44. https://doi.org/10.1193/051712EQS188MR
+    
+17. Pezeshk, S., Zandieh, A., Tavakoli, B. (2011) Hybrid Empirical Ground-Motion Prediction Equations for Eastern North America Using NGA Models and Updated Seismological Parameters. Bulletin of the Seismological Society of America: 101(4): 1859-1870. https://doi.org/10.1785/0120100144
