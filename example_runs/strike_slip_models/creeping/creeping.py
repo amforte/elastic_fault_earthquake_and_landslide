@@ -5,11 +5,8 @@ Created on Fri Sep 26 11:26:07 2025
 
 @author: aforte
 """
-
-import sys 
-sys.path.append("/Users/aforte/Documents/GitHub/fault_and_eq_generator")
-from fault_generator5 import VerticalFault
-from eq_generator5 import EarthquakeSequence
+from fault_generator import DippingFault
+from eq_generator import EarthquakeSequence
 
 import numpy as np
 from tqdm import tqdm
@@ -39,7 +36,7 @@ def swath(grid,field,width,center_x):
     return uy, f_mean
 
 # Load starting landscape
-rmg = load_grid('/Users/aforte/Documents/landlab_okada/initial_le/initial_grids/raster_initial_strip_c_seed_50_tilt_t_2000000.grid')
+rmg = load_grid('example_runs/initial_grids/strike_slip_initial_topography_lateral.grid')
 
 # Grab values
 z = rmg.at_node['topographic__elevation']
@@ -48,17 +45,10 @@ z = rmg.at_node['topographic__elevation']
 nds = rmg.nodes.ravel()
 idx_l = rmg.x_of_node == np.min(rmg.x_of_node)
 idx_r = rmg.x_of_node == np.max(rmg.x_of_node)
-idx_t = rmg.y_of_node == np.max(rmg.y_of_node)
 
 nds_l = nds[idx_l]
 nds_r = nds[idx_r]
-nds_t = nds[idx_t]
 
-# Set output location
-out_loc = '/Users/aforte/Documents/landlab_okada/strike_slip_swath_dx100/raster_50_creeping_lateral_bend/'
-# Check to see if directory exists, if not, make it    
-if not os.path.exists(out_loc):
-    os.makedirs(out_loc)
 
 # Define time parameters
 model_time=1500000
@@ -66,17 +56,17 @@ save_int = 2500
 dt=50
 seed=50
 
-# Instantiate erosional and flow routing landlab components, tie these to the "small" grid
+# Instantiate erosional and flow routing landlab components
 fa = FlowAccumulator(rmg,flow_director='D8',depression_finder='DepressionFinderAndRouter',routing='D8')
 ld = LinearDiffuser(rmg,linear_diffusivity=0.01,deposit=False)
 le = LateralEroder(rmg,Kv=5e-5,solver='adaptive',flow_accumulator=fa,Kl_ratio=2)
 
-# Begin establishing fault details, tie this to "large" grid
+# Begin establishing fault details
 fields_to_advect=['topographic__elevation']
-length = [45000.,10000.,45000.]
+length = [100000.]
 width = [40000.]
-tip_location = [-1000,13500,10]
-strike = [90.,135.,90.]
+tip_location = [25000,10000,10]
+strike = [90.]
 ss_rate = [0.020]
 ds_rate = [0.0]
 u_rate = [0.0005]
@@ -86,19 +76,14 @@ vflt = VerticalFault(rmg,fields_to_advect=fields_to_advect,tip_location=tip_loca
                      ss_rate=ss_rate,ds_rate=ds_rate,u_rate=u_rate,
                      creeping=True,topographic_correction=True)
 
-# vflt.plot_fault_geometry()
-
-
 for t in tqdm(range(0,model_time+dt,dt)):
     
     # Generate average values of advected fields to populated along grid edges
-    _,z_ = swath(rmg,'topographic__elevation',15000,40000)
+    _,z_ = swath(rmg,'topographic__elevation',20000,25000)
     
     # Open side boundaries
     rmg.status_at_node[nds_l] = 1
     rmg.status_at_node[nds_r] = 1
-    # Also open top boundary since the "bend" pushes some material that way
-    rmg.status_at_node[nds_t] = 1
 
     # Populate
     z[nds_l] = z_ 
@@ -110,8 +95,7 @@ for t in tqdm(range(0,model_time+dt,dt)):
     
     # Close edges for surface processes
     rmg.status_at_node[nds_l] = 4
-    rmg.status_at_node[nds_r] = 4
-    rmg.status_at_node[nds_t] = 4
+    rmg.status_at_node[nds_r]  = 4
 
     # Diffusion
     ld.run_one_step(dt)
@@ -123,7 +107,7 @@ for t in tqdm(range(0,model_time+dt,dt)):
     le.run_one_step(dt)
     
     if (np.mod(t,save_int)==0):
-        save_grid(rmg,out_loc+'ts_'+str(t)+'.txt')
+        save_grid(rmg,'ts_'+str(t))
     
     
     

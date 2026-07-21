@@ -5,11 +5,9 @@ Created on Fri Sep 26 11:26:07 2025
 
 @author: aforte
 """
-
-import sys 
-sys.path.append("/Users/aforte/Documents/GitHub/fault_and_eq_generator")
-from fault_generator5 import DippingFault
-from eq_generator5 import EarthquakeSequence
+from fault_generator import DippingFault
+from eq_generator import EarthquakeSequence
+from io_utilities import save_eq_sequence
 
 import numpy as np
 from tqdm import tqdm
@@ -26,13 +24,7 @@ from landlab.io.native_landlab import save_grid, load_grid
 
 if __name__ == '__main__':
     # Load starting landscape
-    rmg = load_grid('/Users/aforte/Documents/landlab_okada/initial/initial_grids/raster_initial_seed_50_t_5000000.grid')
-
-    # Set output location
-    out_loc = '/Users/aforte/Documents/landlab_okada/normal1/raster_50_variable_disp_flex30_td_wd/'
-    # Check to see if directory exists, if not, make it    
-    if not os.path.exists(out_loc):
-        os.makedirs(out_loc)
+    rmg = load_grid('example_runs/initial_grids/dip_slip_initial_topography.grid')
 
     # Define time parameters
     model_time=1000000
@@ -52,8 +44,6 @@ if __name__ == '__main__':
     wd[:] = ws - z 
 
     # Instantiate erosional and flow routing landlab components
-    # fr = PriorityFloodFlowRouter(rmg,flow_metric='D8',
-    #                              update_flow_depressions=True,depression_handler='fill')
     fr = FlowAccumulator(rmg,flow_director='D8',depression_finder='LakeMapperBarnes',method='D8')
     ex = ExponentialWeatherer(rmg)
     ex.calc_soil_prod_rate() # This generates a starting soil production rate based on original soil depth
@@ -76,8 +66,8 @@ if __name__ == '__main__':
                          topographic_correction=True)
 
     eq = EarthquakeSequence(rmg,dflt,parallel=True,num_cores=10,clip_to='displacement')
-    eq.generate_random_eq_sequence(model_time,dt,seed=seed,Mw_min=5)
-    eq.save_eq_sequence(out_loc+'earthquake_sequence')
+    eq.generate_variable_mag_eq_sequence(model_time,dt,seed=seed,Mw_min=5)
+    save_eq_sequence(eq,'earthquake_sequence')
 
     ## Establish Basic Flexure Details
     load = rmg.add_zeros('lithosphere__overlying_pressure_increment',at='node')
@@ -191,7 +181,7 @@ if __name__ == '__main__':
             z[rmg.core_nodes] = br[rmg.core_nodes] + sd[rmg.core_nodes]
         
         if (np.mod(t,save_int)==0):
-            save_grid(rmg,out_loc+'ts_'+str(t)+'.txt')
+            save_grid(rmg,'ts_'+str(t))
     
     
     

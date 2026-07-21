@@ -5,11 +5,8 @@ Created on Fri Sep 26 11:26:07 2025
 
 @author: aforte
 """
-
-import sys 
-sys.path.append("/Users/aforte/Documents/GitHub/fault_and_eq_generator")
-from fault_generator5 import DippingFault
-from eq_generator5 import EarthquakeSequence
+from fault_generator import DippingFault
+from eq_generator import EarthquakeSequence
 
 import numpy as np
 from tqdm import tqdm
@@ -24,13 +21,7 @@ from landlab.components import (PriorityFloodFlowRouter,
 from landlab.io.native_landlab import save_grid, load_grid
 
 # Load starting landscape
-rmg = load_grid('/Users/aforte/Documents/landlab_okada/initial/initial_grids/raster_initial_seed_50_t_5000000.grid')
-
-# Set output location
-out_loc = '/Users/aforte/Documents/landlab_okada/thrust1/raster_50_creeping/'
-# Check to see if directory exists, if not, make it    
-if not os.path.exists(out_loc):
-    os.makedirs(out_loc)
+rmg = load_grid('example_runs/initial_grids/dip_slip_initial_topography.grid')
 
 # Define time parameters
 model_time=500000
@@ -61,8 +52,6 @@ dflt = DippingFault(rmg,fields_to_advect=fields_to_advect,tip_location=tip_locat
                      ss_rate=ss_rate,ds_rate=ds_rate,panel_types=['I'],
                      topographic_correction=True)
 
-# dflt.plot_fault_geometry()
-
 for t in tqdm(range(0,model_time+dt,dt)):
     # Interseismic fault creep
     dflt.run_one_step(dt)
@@ -80,7 +69,7 @@ for t in tqdm(range(0,model_time+dt,dt)):
     sp.run_one_step(dt)
     
     if (np.mod(t,save_int)==0):
-        save_grid(rmg,out_loc+'ts_'+str(t)+'.txt')
+        save_grid(rmg,'ts_'+str(t))
     
     
     

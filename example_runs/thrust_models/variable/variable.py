@@ -5,18 +5,14 @@ Created on Fri Sep 26 11:26:07 2025
 
 @author: aforte
 """
-
-import sys 
-sys.path.append("/Users/aforte/Documents/GitHub/fault_and_eq_generator")
-from fault_generator5 import DippingFault
-from eq_generator5 import EarthquakeSequence
-from coseismic_landslider2 import CoseismicLandslider
+from fault_generator import DippingFault
+from eq_generator import EarthquakeSequence
+from io_utilities import save_eq_sequence
 
 import numpy as np
 from tqdm import tqdm
 import matplotlib.pyplot as plt
 import os
-import pickle
 from landlab import RasterModelGrid
 from landlab.components import (PriorityFloodFlowRouter,
                                 SpaceLargeScaleEroder,
@@ -27,13 +23,7 @@ from landlab.io.native_landlab import save_grid, load_grid
 
 if __name__ == '__main__':
     # Load starting landscape
-    rmg = load_grid('/Users/aforte/Documents/landlab_okada/initial/initial_grids/raster_initial_seed_50_t_5000000.grid')
-
-    # Set output location
-    out_loc = '/Users/aforte/Documents/landlab_okada/thrust1/raster_50_random_ls_longer/'
-    # Check to see if directory exists, if not, make it    
-    if not os.path.exists(out_loc):
-        os.makedirs(out_loc)
+    rmg = load_grid('example_runs/initial_grids/dip_slip_initial_topography.grid')
 
     # Define time parameters
     model_time=1500000
@@ -43,9 +33,7 @@ if __name__ == '__main__':
 
     # Instantiate erosional and flow routing landlab components
     fr = PriorityFloodFlowRouter(rmg,flow_metric='D8',
-                                 update_flow_depressions=True,depression_handler='fill',
-                                 separate_hill_flow=True,hill_flow_metric='Quinn',
-                                 update_hill_flow_instantaneous=True)
+                                 update_flow_depressions=True,depression_handler='fill')
     ex = ExponentialWeatherer(rmg)
     ex.calc_soil_prod_rate() # This generates a starting soil production rate based on original soil depth
     dtdd = DepthDependentTaylorDiffuser(rmg, soil_transport_velocity = 0.1, soil_transport_decay_depth = 0.1,slope_crit=1.2)
@@ -67,10 +55,8 @@ if __name__ == '__main__':
                          topographic_correction=True)
 
     eq = EarthquakeSequence(rmg,dflt,parallel=True,num_cores=6)
-    eq.generate_random_eq_sequence(model_time,dt,seed=seed,Mw_min=5)
-    eq.save_eq_sequence(out_loc+'earthquake_sequence')
-
-    csl = CoseismicLandslider(rmg,eq,store_LS_dict=True,use_magnitude=True)
+    eq.generate_variable_mag_eq_sequence(model_time,dt,seed=seed,Mw_min=5)
+    save_eq_sequence(eq,'earthquake_sequence')
 
 
     for t in tqdm(range(0,model_time+dt,dt)):
@@ -91,17 +77,9 @@ if __name__ == '__main__':
 
         # Run earthquakes
         eq.run_one_step(dt)
-
-        # Run landslider
-        csl.run_one_step(dt)
         
         if (np.mod(t,save_int)==0):
-            save_grid(rmg,out_loc+'ts_'+str(t)+'.txt')
-
-    landslide_record = csl.Landslides
-    fname = os.path.join(out_loc+'landslide_record.pkl')
-    with open(fname,'wb') as f:
-        pickle.dump(landslide_record,f)
+            save_grid(rmg,'ts_'+str(t))
     
     
     

@@ -5,12 +5,9 @@ Created on Fri Sep 26 11:26:07 2025
 
 @author: aforte
 """
-
-import sys 
-sys.path.append("/Users/aforte/Documents/GitHub/fault_and_eq_generator")
-from fault_generator5 import VerticalFault
-from eq_generator5 import EarthquakeSequence
-from eq_generator5 import _leonard14_scaling
+from fault_generator import DippingFault
+from eq_generator import EarthquakeSequence
+from io_utilities import save_eq_sequence
 
 import numpy as np
 from tqdm import tqdm
@@ -40,9 +37,8 @@ def swath(grid,field,width,center_x):
     return uy, f_mean
 
 if __name__ == '__main__':
-
     # Load starting landscape
-    rmg = load_grid('/Users/aforte/Documents/landlab_okada/initial_le/initial_grids/raster_initial_strip_c_seed_50_tilt_t_2000000.grid')
+    rmg = load_grid('example_runs/initial_grids/dip_slip_initial_topography.grid')
 
     # Grab values
     z = rmg.at_node['topographic__elevation']
@@ -57,13 +53,6 @@ if __name__ == '__main__':
     nds_r = nds[idx_r]
     nds_t = nds[idx_t]
 
-
-    # Set output location
-    out_loc = '/Users/aforte/Documents/landlab_okada/strike_slip_swath_dx100/raster_50_random_lateral2/'
-    # Check to see if directory exists, if not, make it    
-    if not os.path.exists(out_loc):
-        os.makedirs(out_loc)
-
     # Define time parameters
     model_time=1500000
     save_int = 2500
@@ -77,10 +66,10 @@ if __name__ == '__main__':
 
     # Begin establishing fault details, tie this to "large" grid
     fields_to_advect=['topographic__elevation']
-    length = [100000.]
+    length = [45000.,10000.,45000.]
     width = [40000.]
-    tip_location = [25000,10000,10]
-    strike = [90.]
+    tip_location = [-1000,13500,10]
+    strike = [90.,135.,90.]
     ss_rate = [0.020]
     ds_rate = [0.0]
     u_rate = [0.0005]
@@ -90,30 +79,21 @@ if __name__ == '__main__':
                          ss_rate=ss_rate,ds_rate=ds_rate,u_rate=u_rate,
                          seismogenic_zone=seismogenic_zone,topographic_correction=True)
 
-    eq = EarthquakeSequence(rmg,vflt,parallel=True,num_cores=4)
+    eq = EarthquakeSequence(rmg,vflt,parallel=True,num_cores=10)
+    eq.generate_variable_mag_eq_sequence(model_time,dt,seed=seed,Mw_min=5)
+    save_eq_sequence(eq,'earthquake_sequence')
 
-    # Check max for stability
-    M0 = eq.fault_M0_max
-    _,_,_,D,_ = _leonard14_scaling('Interplate_SS',M0=M0)
-    dt_max = rmg.dx/D 
-
-    if dt > dt_max:
-        raise Exception("dt is too long for maximum earthquake")
-
-    eq.generate_random_eq_sequence(model_time,dt,seed=seed,Mw_min=5)
-    eq.save_eq_sequence(out_loc+'earthquake_sequence')
 
     for t in tqdm(range(0,model_time+dt,dt)):
         
         # Generate average values of advected fields to populated along grid edges
-        _,z_ = swath(rmg,'topographic__elevation',20000,25000)
+        _,z_ = swath(rmg,'topographic__elevation',15000,40000)
         
         # Open side boundaries
         rmg.status_at_node[nds_l] = 1
         rmg.status_at_node[nds_r] = 1
         # Also open top boundary since the "bend" pushes some material that way
         rmg.status_at_node[nds_t] = 1
-
 
         # Populate
         z[nds_l] = z_ 
@@ -140,7 +120,7 @@ if __name__ == '__main__':
         le.run_one_step(dt)
         
         if (np.mod(t,save_int)==0):
-            save_grid(rmg,out_loc+'ts_'+str(t)+'.txt')
+            save_grid(rmg,'ts_'+str(t))
     
     
     
