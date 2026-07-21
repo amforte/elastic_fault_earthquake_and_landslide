@@ -313,7 +313,7 @@ class CoseismicLandslider:
     
     **Additional References**
     
-    Jibosn, R.W. (2007) Regression models for estimating coseismic landslide 
+    Jibson, R.W. (2007) Regression models for estimating coseismic landslide 
     displacement. Engineering Geology: 91(2-4): 209-218. 
     https://doi.org/10.1016/j.enggeo.2007.01.013
     
