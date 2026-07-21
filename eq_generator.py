@@ -1848,6 +1848,7 @@ class EarthquakeSequence:
             self.fault_Mw_max = Mw
             self.fault_max_param = min_val[ix]
 
+
     @property
     def clip_to(self):
         return self._clip_to 
@@ -4406,6 +4407,31 @@ class EarthquakeSequence:
         None.
 
         """
+
+        # The AdvectionSolverTVD does not enforce stability checks, so
+        # this is a crude fix such that it calculates the maximum timestep 
+        # that should be stable given the grid size and the horizontal 
+        # component of the maximum displacement of any single event where
+        # the max allowable timestep is dt = dx/displacement. Raises
+        # a value error if the dt is too long.
+
+        # Find total displacement for largest earthquake
+        M0 = self.fault_M0_max
+        _,_,_,D,_ = _leonard14_scaling(self.fault._fault_type,M0=M0)
+
+        # Determine the horizontal (strike-slip) component of the displacement
+        horz_part = self.fault._ss[0] / (self.fault._ss[0] + self.fault._ds[0])
+        horz_d = np.abs(D * horz_part)
+
+        # Check if the input timestep is likely to run into stability problems
+        if horz_d>0:
+            if type(self.grid)==RasterModelGrid:
+                dt_max = self.grid.dx/horz_d 
+            elif type(self.grid)==HexModelGrid:
+                dt_max = self.grid.spacing/horz_d 
+
+            if dt >= dt_max:
+                raise ValueError('Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, reduce the timestep.')        
         
         # Store sequence input parameters
         self.eq_sequence_params = {'Type':'fixed_max',
@@ -4689,7 +4715,36 @@ class EarthquakeSequence:
         None.
 
         """
-        
+
+        # The AdvectionSolverTVD does not enforce stability checks, so
+        # this is a crude fix such that it calculates the maximum timestep 
+        # that should be stable given the grid size and the horizontal 
+        # component of the maximum displacement of any single event where
+        # the max allowable timestep is dt = dx/displacement. Raises
+        # a value error if the dt is too long.
+        # 
+        # This still uses the maximum earthquake in case this generator
+        # is used in concert with the aftershock module as that could still
+        # produce earthquakes that are the maximum supported by the fault.
+
+        # Find total displacement for largest earthquake
+        M0 = self.fault_M0_max
+        _,_,_,D,_ = _leonard14_scaling(self.fault._fault_type,M0=M0)
+
+        # Determine the horizontal (strike-slip) component of the displacement
+        horz_part = self.fault._ss[0] / (self.fault._ss[0] + self.fault._ds[0])
+        horz_d = np.abs(D * horz_part)
+
+        # Check if the input timestep is likely to run into stability problems
+        if horz_d>0:
+            if type(self.grid)==RasterModelGrid:
+                dt_max = self.grid.dx/horz_d 
+            elif type(self.grid)==HexModelGrid:
+                dt_max = self.grid.spacing/horz_d 
+
+            if dt >= dt_max:
+                raise ValueError('Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, reduce the timestep.')        
+                
         
         # Store sequence input parameters
         self.eq_sequence_params = {'Type':'fixed',
@@ -5094,6 +5149,31 @@ class EarthquakeSequence:
         None.
 
         """
+
+        # The AdvectionSolverTVD does not enforce stability checks, so
+        # this is a crude fix such that it calculates the maximum timestep 
+        # that should be stable given the grid size and the horizontal 
+        # component of the maximum displacement of any single event where
+        # the max allowable timestep is dt = dx/displacement. Raises
+        # a value error if the dt is too long.
+
+        # Find total displacement for largest earthquake
+        M0 = self.fault_M0_max
+        _,_,_,D,_ = _leonard14_scaling(self.fault._fault_type,M0=M0)
+
+        # Determine the horizontal (strike-slip) component of the displacement
+        horz_part = self.fault._ss[0] / (self.fault._ss[0] + self.fault._ds[0])
+        horz_d = np.abs(D * horz_part)
+
+        # Check if the input timestep is likely to run into stability problems
+        if horz_d>0:
+            if type(self.grid)==RasterModelGrid:
+                dt_max = self.grid.dx/horz_d 
+            elif type(self.grid)==HexModelGrid:
+                dt_max = self.grid.spacing/horz_d 
+
+            if dt >= dt_max:
+                raise ValueError('Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, reduce the timestep.')        
         
         # Store sequence input parameters
         self.eq_sequence_params = {'Type':'variable',
