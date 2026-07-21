@@ -37,19 +37,19 @@ If you're using any of these component in a publication, please at minimum cite 
 
 2. Romain Jolivet. (2024). jollivetr/okada4py: First release (1.0.0). Zenodo. https://doi.org/10.5281/zenodo.14170827
 
-If you're using the CoseismicLandslider, please also cite:
+If you're using the *CoseismicLandslider*, please also cite:
 
 3. Campforts B., Shobe C.M., Steer P., Vanmaercke M., Lague D., Braun J., (2020) HyLands 1.0: a hybrid landscape evolution model to simulate the impact of landslides and landslide-derived sediment on landscape evolution. Geosci Model Dev: 13(9):3863–86. https://dx.doi.org/10.5194/esurf-6-1-2018
 
-It also would be a good practice to cite the underlying publications that presented models that were adapted within the EFEL components:
+It also would be a good practice to cite the publications whose data or equations were adapted within the EFEL components:
 
 4. Okada, Y. (1992), Internal deformation due to shear and tensile faults in a half-space, Bulletin of the Seismological Society of America, 82(2), 1018-1040
 
-If using topographic correction:
+If using topographic correction in either fault components or *EarthquakeSequence*:
 
 5. Langer, L., Ragon, T., Sladen, A., Tromp, J. (2020), Impact of topography on earthquake static slip estimates, Tectonophysics, 791, 228566
 
-If using the EarthquakeSequence component:
+If using the *EarthquakeSequence* component:
 
 6. Kagan, Y.Y. (2002). Seismic moment distribution revisited: I. Statistical results, Geophyiscal Journal International, 148(3), 520-541
      
@@ -57,24 +57,38 @@ If using the EarthquakeSequence component:
      
 8. Leonard, M. (2014). Self-Consistent Earthquake Fault-Scaling Relations: Update and Extension to Stable Continental Strike-Slip Faults, Bulletin of the Seismological Society of America, 104(6), 2953-2965
 
-If using including aftershocks in an earthquake sequence:
+If using the aftershock model in *EarthquakeSequence*:
 
 9. Turcotte, D.L., Holliday, J.R., Rundel, J.B. (2007). BASS, an alternative to ETAS, Geophysical Research Letters, 34(12), 2007GL029696
 
-If using the CoseismicLandslider:
+If using the *CoseismicLandslider*:
 
 10. Jibson, R.W. (2007) Regression models for estimating coseismic landslide displacement. Engineering Geology: 91(2-4): 209-218. https://doi.org/10.1016/j.enggeo.2007.01.013
     
+If using either the 'y12' or 'y14' V_s30 methods:
+
 11. Iwahashi, J., Pike, R.J. (2007) Automated classifications of topography from DEMs by an unsupervised nested-means algorithm and a three-part geometric signature. Geomorphology: 86(3-4): 409-444. https://doi.org/10.1016/j.geomorph.2006.09.012
-    
+
+If using the 'y12' V_s30 method:
+
 12. Yong, A., Hough, S.E., Iwahashi, J., Braverman, A. (2012) A Terrain-Based Site-Conditions Map of California with Implications for the Contiguous United States. Bulletin of the Seismological Society of America: 102(1):114-128. https://doi.org/10.1785/0120100262
     
+If using the 'y14' V_s30 method:
+
 13. Yong, A. (2016) Comparison of Measured and Proxy-Based V_S30 Values inCalifornia. Earthquake Spectra: 32(1): 171-192. https://doi.org/10.1193/013114EQS025M
     
+If using the 'aw09' V_s30 method:
+
 14. Allen, T.I., Wald, D.J. (2009) On the Use of High-Resolution Topographic Data as a Proxy for Seismic Site Conditions (VS30). Bulletin of the Seismological Society of America: 99(2A): 935-943. https://doi.org/10.1785/0120080255
-    
+
+If using the 'cy08' GMPE:
+
 15. Chiou, B.S.-J., Youngs, R.R. (2008) An NGA Model for the Average Horizontal Component of Peak Ground Motion and Response Spectra. Earthquake Spectra: 24(1): 173-215. https://doi.org/10.1193/1.2894832
-    
+   
+If using the 'aea16' GMPE:
+
 16. Abrahamson, N., Gregor, N., Addo, K. (2016) BC Hydro Ground Motion Prediction Equations for Subduction Earthquakes. Earthquake Spectra: 32(1): 23-44. https://doi.org/10.1193/051712EQS188MR
-    
+
+If using the 'pea11' GMPE:
+
 17. Pezeshk, S., Zandieh, A., Tavakoli, B. (2011) Hybrid Empirical Ground-Motion Prediction Equations for Eastern North America Using NGA Models and Updated Seismological Parameters. Bulletin of the Seismological Society of America: 101(4): 1859-1870. https://doi.org/10.1785/0120100144
