@@ -747,7 +747,7 @@ class CoseismicLandslider:
             elif np.sign(self.fault._ds)==1:
                 self.F_RV = 1
                 self.F_NM = 0
-            elif np.sign(self.fault._ds)==1:
+            elif np.sign(self.fault._ds)==-1:
                 self.F_RV = 0
                 self.F_NM = 1
                 
