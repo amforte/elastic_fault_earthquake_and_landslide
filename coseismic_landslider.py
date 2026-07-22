@@ -20,6 +20,30 @@ from fault_generator import DippingFault, VerticalFault
 from eq_generator import EarthquakeSequence
 
 def _rot_coord(x,y,xo,yo,angle):
+    '''
+    Rotate coordinates about a point by an angle
+
+    Parameters
+    ----------
+    x : array
+        x-coordinates.
+    y : array
+        y-coordinates.
+    xo : float
+        x-coordinate of origin about which to rotate coordinates.
+    yo : float
+        y-coordinate of origin about which to rotate coordinates.
+    angle : float
+        angle (in degrees) to rotate coordinates by.
+
+    Returns
+    -------
+    xp : array
+        rotated x-coordinates.
+    yp : array
+        rotated y-coordinates.
+
+    '''
     x = x-xo
     y = y-yo
     
@@ -893,6 +917,27 @@ class CoseismicLandslider:
         
 
     def _calc_R_Joyner_Boore_distance(self,event_id):
+        '''
+        Calculate the Joyner Boore distance for every node in 
+        a Landlab grid relative to a rupture. The Joyner Boore 
+        distance is the shortest distance between a site and the 
+        edge of the rupture patch projected to a horizontal zero
+        surface. Sites that lie within the projected rupture patch
+        have a Joyner Boore distance of 0.
+
+        Parameters
+        ----------
+        event_id : int
+            ID number of the event within an earthquake catalog to calculate
+            distances.
+
+        Returns
+        -------
+        R_JB : array
+            Array of Joyner Boore distances for every node in a Landlab grid,
+            distance are in kilometers.
+
+        '''
 
         if type(self.fault)==DippingFault:       
             # Grab interpolation dx
@@ -1060,6 +1105,26 @@ class CoseismicLandslider:
         return R_JB
     
     def _calc_Z_Hypocenter_distance(self,event_id):
+        '''
+        Calculate the hypocenter depth for an event relative to a
+        zero surface. For DippingFault ruptures, this is the weighted 
+        average of the depths of all ruptured panels. For VerticalFault
+        ruptures, this is identical to the depth of the center of the rupture
+        patch.
+        
+
+        Parameters
+        ----------
+        event_id : int
+            ID number of the event within an earthquake catalog to calculate
+            distances.
+
+        Returns
+        -------
+        Z_HYPO : float
+            Hypocenter depth in km.
+
+        '''
 
         if type(self.fault)==DippingFault:                   
             # Find event of interest
@@ -1115,6 +1180,26 @@ class CoseismicLandslider:
         return Z_HYPO
         
     def _calc_R_Hypocenter_distance(self,event_id):
+        '''
+        Calculate the hypocenter distance between a node and the hypocenter
+        of a rupture. Hypocenter location reflects weighted average of rupture
+        surface to find an approximate center in X, Y, and Z space. Distance for
+        each node is then distance from this point and the X, Y, and Z coordinate of
+        the node (including topography)
+
+        Parameters
+        ----------
+        event_id : int
+            ID number of the event within an earthquake catalog to calculate
+            distances.
+
+        Returns
+        -------
+        R_HYPO : array
+            Array of Hypocenter distances for every node in a Landlab grid,
+            distance are in kilometers.
+
+        '''
         
         if type(self.fault)==DippingFault:                   
             # Find event of interest
@@ -1240,6 +1325,26 @@ class CoseismicLandslider:
         return R_HYPO
     
     def _calc_R_Rupture_distance(self,event_id):
+        '''
+        Calculate rupture distances between every node in a Landlab grid
+        and the rupture for a particular event. The rupture distance is defined
+        as the minimum distance between any point on the rupture plane and the
+        site (in this case the node). The nodes topographic elevation is included
+        in its location.
+
+        Parameters
+        ----------
+        event_id : int
+            ID number of the event within an earthquake catalog to calculate
+            distances.
+
+        Returns
+        -------
+        R_RUP : array
+            Array of R_RUP distances for every node in a Landlab grid,
+            distance are in kilometers.
+
+        '''
         
         if type(self.fault)==DippingFault:
             # Grid of xy in model coordinates
@@ -1345,6 +1450,28 @@ class CoseismicLandslider:
         return R_RUP
     
     def _calc_R_X_distance(self,event_id):
+        '''
+        Calculate distance between the site (Landlab node) and the up-dip tip of
+        the rupture, measured perpendicular to fault strike along a horizontal 
+        surface. By definition, distances in the direction of dip are positive,
+        the up-dip location of the rupture is zero, and distances in the direction
+        opposite dip are negative. R_X is undefined for a vertical fault, returns
+        -1 everywhere to ensure that no area is identified as being in the hanging
+        wall.
+
+        Parameters
+        ----------
+        event_id : int
+            ID number of the event within an earthquake catalog to calculate
+            distances.
+
+        Returns
+        -------
+        R_X : array
+            Array of R_X distances for every node in a Landlab grid,
+            distance are in kilometers.
+
+        '''
         
         if type(self.fault)==DippingFault:
             # Find event of interest and the projected surface boundaries
@@ -1383,6 +1510,16 @@ class CoseismicLandslider:
         return R_X
     
     def _calc_forearc_to_backarc(self):
+        '''
+        Calculate distances from the up-dip fault tip, in the direction of dip,
+        identical to R_X but for the fault as a whole as opposed to a particular 
+        rupture. Stores result as fb_distance in object.
+
+        Returns
+        -------
+        None.
+
+        '''
         if type(self.fault)==DippingFault:
             # Grab the x-y coordinates of the updip edge of the fault and the upper right corner
             # to use as an origin
@@ -1398,6 +1535,21 @@ class CoseismicLandslider:
             self.fb_distance = np.full(self.grid.x_of_node.shape,-1)
     
     def _calc_Z_TOR_distance(self,event_id):
+        '''
+        Calculate depth to the top of the rupture for a given event.
+
+        Parameters
+        ----------
+        event_id : int
+            ID number of the event within an earthquake catalog to calculate
+            distances.
+
+        Returns
+        -------
+        Z_TOR : float
+            Depth to the top of the rupture plane in kilometers.
+
+        '''
         
         if type(self.fault)==DippingFault:
             # Find event of interest and the projected surface boundaries
@@ -1424,6 +1576,24 @@ class CoseismicLandslider:
     
     
     def _calc_average_dip(self,event_id):
+        '''
+        Calculates an average dip for events that span more than one panel.
+        This is needed because the GMPEs that take dip as an argument only 
+        consider one dip value. This calculates a weighted average of the dip 
+        based on the area of the different panels.
+
+        Parameters
+        ----------
+        event_id : int
+            ID number of the event within an earthquake catalog to calculate
+            distances.
+
+        Returns
+        -------
+        dip : float
+            Area weighted average dip of a particular rupture.
+
+        '''
         
         if type(self.fault)==DippingFault:
             eidx = self.eq.SubEvents['Event_ID']==event_id
@@ -1439,6 +1609,14 @@ class CoseismicLandslider:
             
     
     def _calc_vs30(self):
+        '''
+        Calculates V_s30 by based on selections upon instantiation.
+
+        Returns
+        -------
+        None.
+
+        '''
         
         ## Calculate the V_S30 using the slope method regardless of method choice
         # because this will be used to fill in for any missing values if the
@@ -1525,6 +1703,21 @@ class CoseismicLandslider:
             self.grid.at_node['vs__30'] = V_S30
     
     def _calc_pga(self,event_id):
+        '''
+        Calculates peak ground acceleration based on selections upon
+        instantiation for a particular event.
+
+        Parameters
+        ----------
+        event_id : int
+            ID number of the event within an earthquake catalog to calculate
+            distances.
+
+        Returns
+        -------
+        None.
+
+        '''
         
         if self._gmpe_model == 'cy08':
             # Calculate distances
@@ -1723,6 +1916,44 @@ class CoseismicLandslider:
         
     
     def _cy08_one_event_calc(self,F_RV,F_NM,F_HW,AS,M,delta,Z_TOR,R_RUP,R_X,R_JB,V_S30,random,seed):
+        '''
+        Calculationg of spectral acceleration for the 'cy08' model
+
+        Parameters
+        ----------
+        F_RV : boolean
+            Reverse fault flag, 1 if reverse.
+        F_NM : boolean
+            Normal fault flag, 1 if normal.
+        F_HW : array
+            Hanging wall flag, 1 for any node where R_X is positive.
+        AS : boolean
+            Aftershock flag, 1 if aftershock.
+        M : float
+            Magnitude of event.
+        delta : float
+            Dip angle. (degrees)
+        Z_TOR : float
+            Depth to top of rupture. (km)
+        R_RUP : array
+            R_RUP distance for every node in grid. (km)
+        R_X : array
+            R_X distance for every node in grid. (km)
+        R_JB : array
+            Joyner Boore distance for every node in grid. (km)
+        V_S30 : array
+            V_s30 for every node in grid. (m/s)
+        random : boolean
+            Flag to turn on random selection of normal distribution of PGA.
+        seed : int
+            Seed for random number generator if random is True
+
+        Returns
+        -------
+        sa : array
+            Spectral accelerations for every node in units of g.
+
+        '''
         
         # Calculate natural log of yref
         ln_yref = self._cy08_ln_yref(F_RV,F_NM,F_HW,AS,M,delta,Z_TOR,R_RUP,R_X,R_JB)
@@ -1746,31 +1977,31 @@ class CoseismicLandslider:
 
         Parameters
         ----------
-        F_RV : TYPE
-            DESCRIPTION.
-        F_NM : TYPE
-            DESCRIPTION.
-        F_HW : TYPE
-            DESCRIPTION.
-        AS : TYPE
-            DESCRIPTION.
-        M : TYPE
-            DESCRIPTION.
-        delta : TYPE
-            DESCRIPTION.
-        Z_TOR : TYPE
-            DESCRIPTION.
-        R_RUP : TYPE
-            DESCRIPTION.
-        R_X : TYPE
-            DESCRIPTION.
-        R_JB : TYPE
-            DESCRIPTION.
+        F_RV : boolean
+            Reverse fault flag, 1 if reverse.
+        F_NM : boolean
+            Normal fault flag, 1 if normal.
+        F_HW : array
+            Hanging wall flag, 1 for any node where R_X is positive.
+        AS : boolean
+            Aftershock flag, 1 if aftershock.
+        M : float
+            Magnitude of event.
+        delta : float
+            Dip angle. (degrees)
+        Z_TOR : float
+            Depth to top of rupture. (km)
+        R_RUP : array
+            R_RUP distance for every node in grid. (km)
+        R_X : array
+            R_X distance for every node in grid. (km)
+        R_JB : array
+            Joyner Boore distance for every node in grid. (km)
 
         Returns
         -------
-        TYPE
-            DESCRIPTION.
+        sa : array
+            Array of natural logs of reference spectral accelerations.
 
         '''
         # Preallocate
@@ -1798,19 +2029,21 @@ class CoseismicLandslider:
 
         Parameters
         ----------
-        ln_yref : TYPE
-            DESCRIPTION.
-        V_S30 : TYPE
-            DESCRIPTION.
-        M : TYPE
-            DESCRIPTION.
-        AS : TYPE
-            DESCRIPTION.
+        ln_yref : array
+            Result of equation 13a.
+        V_S30 : array
+            V_s30 for every node in grid. (m/s)
+        M : float
+            Magnitude of event.
+        AS : boolean
+            Aftershock flag, 1 if aftershock.
 
         Returns
         -------
-        TYPE
-            DESCRIPTION.
+        median: array
+            Array of natural log of spectral accelerations.
+        sigma_t: array
+            Array of standard deviation of spectral accelerations
 
         '''
         # Preallocate
@@ -1860,12 +2093,13 @@ class CoseismicLandslider:
 
         Parameters
         ----------
-        V_S30 : TYPE
-            DESCRIPTION.
+        V_S30 : array
+            V_s30 for every node in grid. (m/s)
 
         Returns
         -------
-        None.
+        Z1: array
+            Z1 at every node.
 
         '''
         lnZ1 = 28.5 - (3.82/8) * np.log(V_S30**8 + 378.7**8)
@@ -1878,13 +2112,13 @@ class CoseismicLandslider:
 
         Parameters
         ----------
-        V_S30 : TYPE
-            DESCRIPTION.
+        V_S30 : array
+            V_s30 for every node in grid. (m/s)
 
         Returns
         -------
-        TYPE
-            DESCRIPTION.
+        a: array
+            a at every node for all periods.
 
         '''
         num_periods = len(self._c1)
@@ -1901,13 +2135,13 @@ class CoseismicLandslider:
 
         Parameters
         ----------
-        V_S30 : TYPE
-            DESCRIPTION.
+        V_S30 : array
+            V_s30 for every node in grid. (m/s)
 
         Returns
         -------
-        TYPE
-            DESCRIPTION.
+        b: array
+            b at every node for all periods
 
         '''
         num_periods = len(self._c1)
@@ -1930,8 +2164,8 @@ class CoseismicLandslider:
 
         Returns
         -------
-        TYPE
-            DESCRIPTION.
+        phi4
+            c constant.
 
         '''
         
@@ -2012,6 +2246,36 @@ class CoseismicLandslider:
 
         
     def _aea16_one_event_calc(self,F_event,F_FABA,M,Z_H,R_RUP,R_HYPO,V_S30,random,seed):
+        '''
+        Calculation of spectral acceleration for the 'aea16' model
+
+        Parameters
+        ----------
+        F_event : boolean
+            Flag to set event type to interface (0) or intraslab (1).
+        F_FABA : boolean array
+            Flag to set site to be treated as forearc (0) or backarc (1).
+        M : float
+            Magnitude of event.
+        Z_H : float
+            Hypocenter depth of event. (km)
+        R_RUP : array
+            R_RUP distances for all nodes. (km)
+        R_HYPO : array
+            Hypocenter distnaces for all nodes. (km)
+        V_S30 : array
+            V_s30 for all nodes. (m/s)
+        random : boolean
+            Flag to turn on random selection of normal distribution of PGA.
+        seed : int
+            Seed for random number generator if random is True
+
+        Returns
+        -------
+        sa: array
+            spectral accelerations for every node in g.
+
+        '''
         
         # Calculate the natural log of the acceleration and the standard deviation
         ln_y,sigma_t = self._aea16_ln_y(F_event,F_FABA,M,Z_H,R_RUP,R_HYPO,V_S30)
@@ -2028,6 +2292,34 @@ class CoseismicLandslider:
     
     
     def _aea16_ln_y(self,F_event,F_FABA,M,Z_H,R_RUP,R_HYPO,V_S30):
+        '''
+        Equation 1a and 1b
+
+        Parameters
+        ----------
+        F_event : boolean
+            Flag to set event type to interface (0) or intraslab (1).
+        F_FABA : boolean array
+            Flag to set site to be treated as forearc (0) or backarc (1).
+        M : float
+            Magnitude of event.
+        Z_H : float
+            Hypocenter depth of event. (km)
+        R_RUP : array
+            R_RUP distances for all nodes. (km)
+        R_HYPO : array
+            Hypocenter distnaces for all nodes. (km)
+        V_S30 : array
+            V_s30 for all nodes. (m/s)
+
+        Returns
+        -------
+        ln_y : array
+            Natural log of spectral accelerations.
+        sigma_t : array
+            Standard deviation of spectral accelerations.
+
+        '''
         
         # Set Vs*
         V_S_star = V_S30.copy()
@@ -2085,15 +2377,16 @@ class CoseismicLandslider:
 
         Parameters
         ----------
-        M : TYPE
-            DESCRIPTION.
-        deltaC1 : TYPE
-            DESCRIPTION.
+        M : float
+            Magnitude of event.
+        deltaC1 : array
+            Constant DeltaC1
+            
 
         Returns
         -------
-        TYPE
-            DESCRIPTION.
+        f_MAG: array
+            f_Mag for different periods
 
         """
         
@@ -2111,15 +2404,15 @@ class CoseismicLandslider:
 
         Parameters
         ----------
-        F_event : TYPE
-            DESCRIPTION.
-        Z_H : TYPE
-            DESCRIPTION.
+        F_event : boolean
+            Flag to set event type to interface (0) or intraslab (1).
+        Z_H : float
+            Hypocenter depth of event. (km)
 
         Returns
         -------
-        TYPE
-            DESCRIPTION.
+        f_depth: float
+            f_depth value from Equation 3.
 
         """
         
@@ -2132,19 +2425,19 @@ class CoseismicLandslider:
 
         Parameters
         ----------
-        F_event : TYPE
-            DESCRIPTION.
-        F_FABA : TYPE
-            DESCRIPTION.
-        R_RUP : TYPE
-            DESCRIPTION.
-        R_HYPO : TYPE
-            DESCRIPTION.
+        F_event : boolean
+            Flag to set event type to interface (0) or intraslab (1).
+        F_FABA : boolean array
+            Flag to set site to be treated as forearc (0) or backarc (1).
+        R_RUP : array
+            R_RUP distances for all nodes. (km)
+        R_HYPO : array
+            Hypocenter distnaces for all nodes. (km)
 
         Returns
         -------
-        TYPE
-            DESCRIPTION.
+        f_FABA: array
+            f_FABA value from Equation 4.
 
         """
         
@@ -2163,17 +2456,17 @@ class CoseismicLandslider:
 
         Parameters
         ----------
-        V_S30 : TYPE
-            DESCRIPTION.
-        V_S_star : TYPE
-            DESCRIPTION.
-        PGA1000 : TYPE
-            DESCRIPTION.
+        V_S30 : array
+            V_s30 for all nodes. (m/s)
+        V_S_star : float
+            Constant V_S^*. (m/s)
+        PGA1000 : array
+            PGA for a reference V_s30 of 1000.
 
         Returns
         -------
-        out : TYPE
-            DESCRIPTION.
+        f_site : array
+            f_site for all nodes.
 
         """
         
@@ -2253,6 +2546,26 @@ class CoseismicLandslider:
    
     
     def _pea11_one_event_calc(self,M,R_RUP,random,seed):
+        '''
+        Calculation of spectral acceleration for the 'pea11' model
+
+        Parameters
+        ----------
+        M : float
+            Magnitude of event.
+        R_RUP : array
+            R_RUP distances for all nodes. (km)
+        random : boolean
+            Flag to turn on random selection of normal distribution of PGA.
+        seed : int
+            Seed for random number generator if random is True
+
+        Returns
+        -------
+        sa: array
+            spectral accelerations for every node in g.
+
+        '''
         
         # Calculate the natural log of the acceleration and the standard deviation
         ln_y,sigma_t = self._pea11_ln_y(M,R_RUP)
@@ -2268,6 +2581,24 @@ class CoseismicLandslider:
             return np.exp(ln_y)
     
     def _pea11_ln_y(self,M,R_RUP):
+        '''
+        Equation 4 - natural log of spectral acceleration
+
+        Parameters
+        ----------
+        M : float
+            Magnitude of event.
+        R_RUP : array
+            R_RUP distances for all nodes. (km)
+
+        Returns
+        -------
+        ln_y : array
+            Natural log of spectral accelerations.
+        sigma_t : array
+            Standard deviation of spectral accelerations.
+
+        '''
         
         num_periods = len(self._period)
         num_sites = len(R_RUP)
@@ -2300,6 +2631,14 @@ class CoseismicLandslider:
         return ln_y,sigma_t
 
     def _calc_factor_of_safety(self):
+        '''
+        Calculate factor of safety
+
+        Returns
+        -------
+        None.
+
+        '''
         # Calculate hillslope angle (alpha) in radians
         grad = self.grid.calc_slope_at_node()
         alpha = np.atan(grad)
@@ -2339,6 +2678,15 @@ class CoseismicLandslider:
 
     
     def _calc_critical_acceleration(self):
+        '''
+        Calculate critical acceleration using Equation 1 from Jibson, 2007
+
+
+        Returns
+        -------
+        None.
+
+        '''
         
         if "factor_of__safety" not in self.grid.at_node:
             raise ValueError('The grid must have a field for "factor_of__safety" to calculate the critical acceleration.')
@@ -2351,12 +2699,8 @@ class CoseismicLandslider:
     
     def _calc_Newmark_displacements(self):
         """
-        Equation 6 from Jibson et al., 2007
+        Calculate Newmark displacements using Equation 6 from Jibson, 2007
 
-        Raises
-        ------
-        ValueError
-            DESCRIPTION.
 
         Returns
         -------
@@ -2393,17 +2737,13 @@ class CoseismicLandslider:
         
     def _calc_Newmark_displacements_M(self,event_id):
         """
-        Equation 7 from Jibson et al., 2007
+        Calculate Newmark displacement using Equation 7 from Jibson, 2007
 
         Parameters
         ----------
-        M : TYPE
-            DESCRIPTION.
+        M : float
+            Magnitude of event.
 
-        Raises
-        ------
-        ValueError
-            DESCRIPTION.
 
         Returns
         -------
@@ -2442,6 +2782,20 @@ class CoseismicLandslider:
         # self.grid.at_node['critical__nodes'] = DN>self.min_newmark_disp
         
     def run_one_step(self,dt):
+        '''
+        Primary method to calculate expected shaking, identify location of landslides
+        and route failed material, depending on choices during instantiation.
+
+        Parameters
+        ----------
+        dt : int
+            Time step in years.
+
+        Returns
+        -------
+        None.
+
+        '''
         
         # Grab the events that occur in this timestep
         eto = self.eq.events_to_occur
