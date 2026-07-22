@@ -357,7 +357,11 @@ class DippingFault:
             Providing None uses the depths provided to "seismogenic_zone" to assign panel
             types to each fault panel.
         fault_dx : int, optional
-            Horizontal increment for interpolating the fault surface. (m) The default is 100.
+            Horizontal increment for interpolating the fault surface. Within the fault component,
+            this is primarily used for plotting, but it is also used in the related EarthquakeSequence
+            and CoseismicLandslider component to produce a "grid" of points on the fault to calculate
+            various quantities. As such, increasing this value will increase the resolution of these 
+            calculations but will increase computation time.  (m) The default is 100.
         seismogenic_zone : list of floats, optional
             The top and bottom of the seismogenic zone given as positive depths.
             This value is effectively ignored if panel behaviors are defined by 
