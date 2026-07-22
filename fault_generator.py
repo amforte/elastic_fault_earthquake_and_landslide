@@ -1953,7 +1953,11 @@ class VerticalFault:
             will experience interseismic creep). If True, instead the entire fault is considered
             creeping and no part of it can nucleate earthquakes.
         fault_dx : int, optional
-            Horizontal increment for interpolating the fault surface. (m) The default is 100.
+            Vertical increment for interpolating the fault surface. Within the fault component,
+            this is primarily used for plotting, but it is also used in the related EarthquakeSequence
+            and CoseismicLandslider component to produce a "grid" of points on the fault to calculate
+            various quantities. As such, increasing this value will increase the resolution of these 
+            calculations but will increase computation time.  (m) The default is 100.
         seismogenic_zone : list of floats, optional
             The top and bottom of the seismogenic zone given as positive depths.
             This value is effectively ignored if panel behaviors are defined by 
@@ -1984,7 +1988,7 @@ class VerticalFault:
                     _mean_slip_rate will be the average of the function, where the the choice of 
                     fault_dx will control the spacing of the points to approximate the mean of the
                     function.
-                "blunt_parabolic" - slip-rate will have a partial triangular shape along the length 
+                "blunt_triangular" - slip-rate will have a partial triangular shape along the length 
                     of the fault reaching a maximum at the center of the fault and zeros at the tips.
                     In detail, a portion of the fault, specified as a fraction of the length given by
                     the parameter 'fraction_blunt', will be at the maximum and then will decrease
