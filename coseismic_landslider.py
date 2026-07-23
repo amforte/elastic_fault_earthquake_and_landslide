@@ -693,10 +693,12 @@ class CoseismicLandslider:
             volumes of landslides, and volumes of sediment within each landslide will be stored within the instance.
             The default is False.
         include_landslide_locations : boolean, optional
-            Flag to include lists of nodes of both the landslide source areas and the landslide runout areas within 
-            the stored landslide dictionary. This is optional because these node lists can become long, so this is mainly
-            a memory management option if the landslide dictionary is becoming too larger. This parameter is ignored if 
-            'store_LS_dict' is False. The default value is False.
+            Flag to include lists of nodes of both the landslide source areas and the landslide runout areas along with
+            separate lists of the magnitudes of erosion and deposition (m) at each of node within the stored landslide 
+            dictionary. This is optional because these node lists can become long, so this is mainly
+            a memory management option if the landslide dictionary is becoming too large and/or if you're not interested
+            in having a record of the landslide spatial characteristics. This parameter is ignored if 'store_LS_dict' is False.
+            The default is False.
         perform_landslides: boolean, optional
             Flag to indicate whether you want to identify and route landslides using the BedrockLandslider. Setting this
             to False will still calculate the peak ground accelerations (and spectral accelerations), factor of safety,
@@ -704,7 +706,7 @@ class CoseismicLandslider:
             use these to identify critical nodes and then generate and route landslides. This option is included primarily 
             if the user wishes to generate landslides based on Newmark displacements through an alternative routine or is
             only interested in one of the input datasets (e.g., spectral accelerations) and not actually modifying the 
-            topography with landslides. The default option is True.
+            topography with landslides. The default is True.
         store_event_details: boolean, optional
             Flag to indicate whether you want to store a dictionary within the CoseismicLandslider instance named 'EventDetails'
             that will store the values of all nodes in the Landlab grid for the various intermediate steps up to identifying
@@ -870,6 +872,8 @@ class CoseismicLandslider:
                    'Critical_Nodes':[],
                    'Landslide_Source_Nodes':[],
                    'Landslide_Runout_Nodes':[],
+                   'Landslide_Erosion':[],
+                   'Landslide_Deposition':[],
                    'Areas':[],
                    'Volumes':[],
                    'Sed_Volumes':[]}
@@ -2860,6 +2864,8 @@ class CoseismicLandslider:
                             # Determine the nodes from which landslides are sourced and where they runout to
                             ls_src_nodes = self.grid.nodes.ravel()[self.grid.at_node['landslide__erosion']>0]
                             ls_rnt_nodes = self.grid.nodes.ravel()[self.grid.at_node['landslide__deposition']>0]
+                            ls_ero = self.grid.at_node['landslide__erosion'][ls_src_nodes]
+                            ls_dep = self.grid.at_node['landslide__deposition'][ls_rnt_nodes]
 
                         # Generate an empty dictionary for storage if initiated
                         if self.store_LS_dict:
@@ -2873,6 +2879,8 @@ class CoseismicLandslider:
                             if self.include_landslide_locations:
                                 self.Landslides['Landslide_Source_Nodes'].append(ls_src_nodes)
                                 self.Landslides['Landslide_Runout_Nodes'].append(ls_rnt_nodes)
+                                self.Landslides['Landslide_Erosion'].append(ls_ero)
+                                self.Landslides['Landslide_Deposition'].append(ls_dep)
 
                 if self.store_event_details:
                     # Store outputs in dictionary
