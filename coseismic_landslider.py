@@ -595,13 +595,21 @@ class CoseismicLandslider:
         vs30_method : str, optional
             Choice of method for estimating V_S30 in m/s, i.e., the average shear wave velocity in
             the top 30 meters. This parameter is used for both the 'cy08' and 'aea16' ground motion prediction
-            equations. There are three possible choices:
+            equations. There are four possible choices:
                 'aw09' - Topographic slope based method from Allen & Wald, 2009. Can be used for either raster
                     or hex grids.
                 'y12' - Topographic classification method of Yong et al., 2012 that relies on topographic
                     classifications of Iwahashi & Pike, 2007. This can only be used with raster grids.
                 'y14' - Topographic classification method of Yong, 2014, which is an update of the 
                     Yong et al., 2012 method. This can only be used with raster grids.
+                None - If None is provided, then V_S30 will not be calculated, but upon instantiation a 
+                    field within the grid named 'vs__30' will be created and filled with zeros. This option 
+                    should be used if you wish to provide V_S30 values in some other manner, e.g., you want to 
+                    just assert a constant value or calculate V_S30 by some other method. If you choose None, 
+                    it is strongly suggested that you populate the 'vs__30' grid field before you invoke
+                    "run_one_step" of the CoseismicLandlider instance in question, as otherwise this would have the 
+                    effect of calculating peak ground acceleration with a V_S30 of 0 everywhere, which will produce
+                    unrelasitic results.
                 Note that either the 'y12' and 'y14' are more computationally intensive and so will slow 
                 run time if chosen. The default is 'aw09'.
         vs30_setting : str, optional
@@ -914,10 +922,16 @@ class CoseismicLandslider:
             new_vs30_method='aw09'
             print('Warning: "y14" method for calculating V_S30 is not possible with a hex grid, setting to "aw09".')
             
-        if (new_vs30_method=='aw09') | (new_vs30_method=='y12') | (new_vs30_method=='y14'):
+        if (new_vs30_method=='aw09') | (new_vs30_method=='y12') | (new_vs30_method=='y14') | (new_vs30_method==None):
             self._vs30_method = new_vs30_method
         else:
-            raise ValueError('Argument provided to vs30_method msut be "aw09", "y12", "y14"')
+            raise ValueError('Argument provided to vs30_method msut be "aw09", "y12", "y14" or None')
+
+        if (new_vs30_method==None) & ("vs__30" not in self.grid.at_node):
+            self.grid.add_zeros('vs__30',at='node')
+        elif (new_vs30_method==None):
+            # If there is already a 'vs__30' field for some reason and you've set None, enforce that it starts at zero
+            self.grid.add_zeros('vs__30',at='node',clobber=True)
         
 
     def _calc_R_Joyner_Boore_distance(self,event_id):
@@ -1734,7 +1748,7 @@ class CoseismicLandslider:
             # Calculate V_S30
             if not(self.vs30_method==None):
                 self._calc_vs30()
-                V_S30 = self.grid.at_node['vs__30']
+            V_S30 = self.grid.at_node['vs__30']
             # Extract magnitude
             eidx = self.eq.Events['Event_ID']==event_id
             M = self.eq.Events['Magnitude'][eidx] 
@@ -1770,7 +1784,7 @@ class CoseismicLandslider:
             # Calculate V_S30
             if not(self.vs30_method==None):
                 self._calc_vs30()
-                V_S30 = self.grid.at_node['vs__30']
+            V_S30 = self.grid.at_node['vs__30']
             # Extract magnitude
             eidx = self.eq.Events['Event_ID']==event_id
             M = self.eq.Events['Magnitude'][eidx] 
