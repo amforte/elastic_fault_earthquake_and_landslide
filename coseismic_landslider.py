@@ -2681,7 +2681,10 @@ class CoseismicLandslider:
         if self.calc_relative_wetness:
             # Steepest slope is used instead of average patch slope as for alpha
             discharge = self._r * self._area
-            subsurf_capacity = self._trans * np.sin(np.atan(self._st_slope)) * self.grid.dx
+            if type(self.grid)==RasterModelGrid:
+                subsurf_capacity = self._trans * np.sin(np.atan(self._st_slope)) * self.grid.dx
+            elif type(self.grid)==HexModelGrid:
+                subsurf_capacity = self._trans * np.sin(np.atan(self._st_slope)) * self.grid.spacing
             rw = np.divide(discharge,subsurf_capacity,where=subsurf_capacity>0,out=np.zeros_like(alpha))
             self._rw[:] = np.minimum(rw,1)
             
