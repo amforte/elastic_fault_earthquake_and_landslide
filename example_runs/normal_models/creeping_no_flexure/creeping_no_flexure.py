@@ -5,8 +5,7 @@ Created on Fri Sep 26 11:26:07 2025
 
 @author: aforte
 """
-from fault_generator import DippingFault
-from eq_generator import EarthquakeSequence
+from efel import DippingFault
 
 import numpy as np
 from tqdm import tqdm
