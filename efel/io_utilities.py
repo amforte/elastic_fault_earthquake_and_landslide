@@ -5,8 +5,8 @@ Functions for saving or loading EarthquakeSequences
 @author: amforte
 """
 
-from fault_generator import DippingFault, VerticalFault
-from eq_generator import EarthquakeSequence
+from .fault_generator import DippingFault, VerticalFault
+from .eq_generator import EarthquakeSequence
 from landlab import RasterModelGrid, HexModelGrid
 import pickle
 import os

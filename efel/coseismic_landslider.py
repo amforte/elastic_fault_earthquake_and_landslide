@@ -16,8 +16,8 @@ from scipy import ndimage
 
 from landlab import RasterModelGrid, HexModelGrid
 from landlab.components import BedrockLandslider
-from fault_generator import DippingFault, VerticalFault
-from eq_generator import EarthquakeSequence
+from .fault_generator import DippingFault, VerticalFault
+from .eq_generator import EarthquakeSequence
 
 def _rot_coord(x,y,xo,yo,angle):
     '''

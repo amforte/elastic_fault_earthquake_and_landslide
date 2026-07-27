@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """
+Elastic Fault, Earthquake and Landslide (EFEL) Model
 @author: aforte
 """
 

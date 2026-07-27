@@ -6,7 +6,7 @@ sequences.
 @author: amforte
 """
 
-from fault_generator import DippingFault, VerticalFault
+from .fault_generator import DippingFault, VerticalFault
 
 import multiprocessing as mp
 
