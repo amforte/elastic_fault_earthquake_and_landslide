@@ -24,6 +24,7 @@ from scipy.stats import rv_continuous
 
 import pprint
 
+import warnings
 import pickle
 import copy
 import os
@@ -4621,6 +4622,29 @@ class EarthquakeSequence:
         
         if verbose:
             print('Step 4 of 4: Calculation of time of events completed')
+
+        # Final stability check to see if the max of the summed horizontal components of displacements 
+        # in any timestep would lead to stability issues in AdvectionSolverTVD. This is overly conservative
+        # in that it does not check whether the dislocations necessarily overlap and does not consider what
+        # the actual displacement at the surface would be, so the reported maximum timestep is not necessarily
+        # a hard limit, but it does inform the user that there could be problems if all ruptures were shallow and
+        # overlapped
+        #
+        # Sum displacements in each timestep
+        disp = Events['Displacement']
+        summed_disp = np.bincount(time_ix,weights=disp)
+        max_horz_disp = np.max(np.abs(summed_disp))*horz_part
+
+        if max_horz_disp>0:
+            if type(self.grid)==RasterModelGrid:
+                dt_max = self.grid.dx/max_horz_disp 
+            elif type(self.grid)==HexModelGrid:
+                dt_max = self.grid.spacing/max_horz_disp 
+
+            if dt >= dt_max:
+                str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
+                warnings.resetwarnings()
+                warnings.warn(str,UserWarning)
     
     
     def generate_fixed_mag_eq_sequence(self,T,dt,Mw_event,seed=1,annual_rate_dist='Poisson',rate_variance_mag=5,
@@ -5001,6 +5025,29 @@ class EarthquakeSequence:
         
         if verbose:
             print('Step 4 of 4: Calculation of time of events completed')
+
+        # Final stability check to see if the max of the summed horizontal components of displacements 
+        # in any timestep would lead to stability issues in AdvectionSolverTVD. This is overly conservative
+        # in that it does not check whether the dislocations necessarily overlap and does not consider what
+        # the actual displacement at the surface would be, so the reported maximum timestep is not necessarily
+        # a hard limit, but it does inform the user that there could be problems if all ruptures were shallow and
+        # overlapped
+        #
+        # Sum displacements in each timestep
+        disp = Events['Displacement']
+        summed_disp = np.bincount(time_ix,weights=disp)
+        max_horz_disp = np.max(np.abs(summed_disp))*horz_part
+
+        if max_horz_disp>0:
+            if type(self.grid)==RasterModelGrid:
+                dt_max = self.grid.dx/max_horz_disp 
+            elif type(self.grid)==HexModelGrid:
+                dt_max = self.grid.spacing/max_horz_disp 
+
+            if dt >= dt_max:
+                str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
+                warnings.resetwarnings()
+                warnings.warn(str,UserWarning)
 
     def generate_variable_mag_eq_sequence(self,T,dt,num_events=10000,seed=1,freq_moment_dist='TrPR',
                                         Mw_min=4.0,Mw_max=None,Mw_cm=None,Mw_x=None,Mw_c=None,beta=2/3,over_max='remove',
@@ -5525,8 +5572,31 @@ class EarthquakeSequence:
         self.event_per_dt = event_per_dt
         
         if verbose:
-            print('Step 4 of 4: Calculation of time of events completed')            
-    
+            print('Step 4 of 4: Calculation of time of events completed')
+
+        # Final stability check to see if the max of the summed horizontal components of displacements 
+        # in any timestep would lead to stability issues in AdvectionSolverTVD. This is overly conservative
+        # in that it does not check whether the dislocations necessarily overlap and does not consider what
+        # the actual displacement at the surface would be, so the reported maximum timestep is not necessarily
+        # a hard limit, but it does inform the user that there could be problems if all ruptures were shallow and
+        # overlapped
+        #
+        # Sum displacements in each timestep
+        disp = Events['Displacement']
+        summed_disp = np.bincount(time_ix,weights=disp)
+        max_horz_disp = np.max(np.abs(summed_disp))*horz_part
+
+        if max_horz_disp>0:
+            if type(self.grid)==RasterModelGrid:
+                dt_max = self.grid.dx/max_horz_disp 
+            elif type(self.grid)==HexModelGrid:
+                dt_max = self.grid.spacing/max_horz_disp 
+
+            if dt >= dt_max:
+                str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
+                warnings.resetwarnings()
+                warnings.warn(str,UserWarning)
+
     def run_one_step(self,dt):
         """
         Primary method for running a single step. Requires that an earthquake
