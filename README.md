@@ -19,9 +19,9 @@ Component for generating earthquake catalogs and also for simulating surface def
 Component for calculating location of expected coseismic landslides resultant from earthquakes. Component will also fail and route material expected to fail during an earthquake.
 
 ## Dependencies
-All of the components are designed to work with [Landlab](https://github.com/landlab/landlab) and requires a functioning installation of Landlab that is on the path within the environment being used to run any models using these components. 
+All of the components are designed to work with [Landlab](https://github.com/landlab/landlab) and require a functioning installation of Landlab that is on the path within the environment being used to run any models using these components. 
 
-Additionally, the DippingFault, VerticalFault, and EarthquakeSequence component makes use of the [okada4py](https://github.com/jolivetr/okada4py) repository and requires a compiled and functional version of okada4py that is on the path within the environment being used to run any models using these components.
+Additionally, the DippingFault, VerticalFault, and EarthquakeSequence components make use of the [okada4py](https://github.com/jolivetr/okada4py) repository and requires a compiled and functional version of okada4py that is on the path within the environment being used to run any models using these components.
 
 ## Tutorials
 There are four different Jupyter Notebooks that serve as tutorials for the components.
