@@ -5714,6 +5714,20 @@ class EarthquakeSequence:
                         cvx.append(cvx0); cvy.append(cvy0); cvz.append(cvz0)
                     cvx = sum(cvx); cvy=sum(cvy); cvz=sum(cvz)
     
+                # Check stability of AdvectionSolverTVD
+                max_horz_disp = np.max(np.sqrt(cvx**2 + cvy**2))
+                if max_horz_disp>0:
+                    if type(self.grid)==RasterModelGrid:
+                        dt_max = self.grid.dx/max_horz_disp 
+                    elif type(self.grid)==HexModelGrid:
+                        dt_max = self.grid.spacing/max_horz_disp 
+
+                    if self.dt >= dt_max:
+                        str = f'Maximum horizontal displacement exceeded stability at model time {self.current_model_time:.0f}'
+                        warnings.resetwarnings()
+                        warnings.warn(str,UserWarning)
+
+
                 # Update horizontal velocity field to coseismic and apply
                 if type(self.grid)==RasterModelGrid:
                     self.fault._vel[self.grid.horizontal_links]=cvx[self.fault._horz_link_idx]
