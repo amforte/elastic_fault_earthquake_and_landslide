@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Created on Fri Sep 26 11:26:07 2025
+Input file for model NVDLTe30
 
 @author: aforte
 """

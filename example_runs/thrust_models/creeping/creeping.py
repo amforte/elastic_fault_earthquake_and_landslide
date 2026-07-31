@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Created on Fri Sep 26 11:26:07 2025
+Input file for model TC
 
 @author: aforte
 """
@@ -23,8 +23,8 @@ from landlab.io.native_landlab import save_grid, load_grid
 rmg = load_grid('example_runs/initial_grids/dip_slip_initial_topography.grid')
 
 # Define time parameters
-model_time=500000
-save_int = 500
+model_time=1500000
+save_int = 2500
 dt=5
 seed=50
 
