@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
-Created on Fri May 23 08:03:18 2025
+Input model to generate initial topography for strike-slip models 
+using LateralEroder
 
 @author: aforte
 """
@@ -15,8 +15,7 @@ from landlab.components import (FlowAccumulator,
                                 LateralEroder,
                                 LinearDiffuser)
 
-from landlab.io.native_landlab import save_grid, load_grid
-import tempfile
+from landlab.io.native_landlab import save_grid
 
 
 # Define time parameters
@@ -45,7 +44,6 @@ u=rmg.add_zeros('rock__uplift',at='node',dtype=float)
 u[rmg.core_nodes]=0.0005
 
 
-
 # Instantiate erosional and flow routing landlab components
 fa = FlowAccumulator(rmg,flow_director='D8',depression_finder='DepressionFinderAndRouter',routing='D8')
 ld = LinearDiffuser(rmg,linear_diffusivity=0.01,deposit=False)
@@ -64,9 +62,6 @@ for t in tqdm(range(0,model_time+dt,dt)):
     # Run lateral eroder
     le.run_one_step(dt)
     
-    if np.mod(t,250000)==0:
-        n = '/Users/aforte/Documents/landlab_okada/initial_le/initial_grids/raster_initial_strip_c_seed_'+str(seed)+'_tilt_t_'+str(t)+'.grid'
-        with tempfile.TemporaryDirectory() as tmpdirname:
-                    fname = os.path.join(tmpdirname,n)
-                    save_grid(rmg,fname,clobber=True)
+    if np.mod(t,model_time)==0:
+        save_grid(rmg,'strike_slip_initial_topography_lateral')
 
