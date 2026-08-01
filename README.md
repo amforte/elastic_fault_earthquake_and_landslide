@@ -1,4 +1,6 @@
 # EFEL (Elastic Fault, Earthquake, and Landslide) Model v1.0 for Landlab 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.21744823.svg)](https://doi.org/10.5281/zenodo.21744823)
+
 Written by Adam M. Forte - Department of Geology & Geophysics, Louisiana State University
 
 Set of components for use in Landlab for generating faults of variable geometry and simulating surface deformation resultant from interseismic creep and coseismic deformation using elastic dislocations with a model for coseismic landslides based on a Newmark rigid-sliding block model and estimation of peak ground acceleration. 
