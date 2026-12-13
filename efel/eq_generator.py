@@ -28,6 +28,7 @@ import warnings
 import pickle
 import copy
 import os
+import time
 
 
 
@@ -445,6 +446,382 @@ def _leonard14_scaling(fault_type,M0=None,L=None,W=None):
             
     return L,W,A,D,M0
 
+def _wc94_scaling(fault_type,mu,M0=None,L=None,W=None):
+    """
+    Implements calculation of rupture length (L), rupture width (W), 
+    rupture area (A), rupture average displacement (D), and scalar seismic moment (M0)
+    based on the scaling relationships of Wells & Coppersmith, 1994. 
+
+    Note that the Wells & Coppersmith relationships are based on Moment Magnitude, not scalar seismic
+    moment, but this function takes inputs of scalar seismic moment and converts those to 
+    magnitudes using the _eq_moment_to_magnitude function. This is to maintain consistency
+    of inputs between this function and the _leonard14_scaling function.
+
+    Similarly, the Wells and Coppersmith relationships output lengths and widths in units of kms,
+    but the function expects values of length and width in meters and outputs lengths and widths in
+    meters to maintain consistency with the _leonard14_scaling function.
+
+    Wells and Coppersmith provides relationships between moment mangitude and both average and maximum displacement,
+    however, these produce displacement relationships decidedly different than either Leonard, 2014 or 
+    Blaser et al., 2010. As a result, here I adopt a similar strategy as in Blaser et al., 2010 which uses
+    M0 = A * mu * D to calculate D.
+
+    Finally, Wells and Coppersmith provides relationships for reverse, normal, and strike-slip, which
+    differs from the classification scheme used by Leonard, 2014. The correct type of fault must be provided
+    here, either "Reverse", "Normal", or "Strike_Slip"
+    
+    Can accept inputs of known scalar seismic moment (M0), length (L), or width (W)
+
+    Parameters
+    ----------
+    M0 : array of floats, optional
+        Seismic moments of events to calculate rupture parameters. 
+        The default is None.
+    L : array of floats, optional
+        Length of events to calculate rupture parameters. 
+        The default is None.
+    W : array of floats, optional
+        Width of events to calculate rupture parameters. The default is None.
+
+
+    Returns
+    -------
+    L : array of floats
+        Length of ruptures (m).
+    W : array of floats
+        Width of ruptures (m).
+    A : array of floats
+        Area of ruptures (m^2).
+    D : array of floats
+        Displacement of ruptures (m).
+    M0 : array of floats
+        Seismic moment of ruptures (N-m).
+    """
+
+    if np.all(M0==None) & np.all(L==None) & np.all(W==None):
+        raise Exception('Must provide an input for either "M0", "L", "W"')
+    if np.all(M0!=None) & np.all(L!=None) & np.all(W!=None):
+        raise Exception('Cannot provide values for both "M0",  "L" , and "W"')
+
+    if np.all(M0!=None):
+        # Convert provided moment to magnitude
+        Mw = _eq_moment_to_magnitude(M0)
+        if fault_type=='Reverse':
+            L = 10**(-2.42 + 0.58 * Mw) 
+            W = 10**(-1.61 + 0.41 * Mw)
+            A = 10**(-3.99 + 0.98 * Mw)
+            # Convert lengths, widths, and areas to meters or meters-squared for output
+            L = L*1000
+            W = W*1000
+            A = A*(1000**2)
+            # D = 10**(-0.74 + 0.08 * Mw)
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+
+        elif fault_type=='Normal':
+            L = 10**(-1.88 + 0.50 * Mw)
+            W = 10**(-1.14 + 0.35 * Mw)
+            A = 10**(-2.87 + 0.82 * Mw)
+            # Convert lengths, widths, and areas to meters or meters-squared for output
+            L = L*1000
+            W = W*1000
+            A = A*(1000**2)
+            # D = 10**(-4.45 + 0.63 * Mw)
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+
+        elif fault_type=='Strike_Slip':
+            L = 10**(-2.57 + 0.62 * Mw)
+            W = 10**(-0.76 + 0.27 * Mw)
+            A = 10**(-3.42 + 0.90 * Mw)
+            # Convert lengths, widths, and areas to meters or meters-squared for output
+            L = L*1000
+            W = W*1000
+            A = A*(1000**2)
+            # D = 10**(-6.32 + 0.90 * Mw)
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+            
+
+    elif np.all(L!=None):
+        if fault_type=='Reverse':
+            # Use length to calculate magnitude
+            Mw = 4.49 + 1.49 * np.log10(L/1000) # Convert to km
+            # Use magnitude to calculate W, A, and D
+            W = 10**(-1.61 + 0.41 * Mw)
+            A = 10**(-3.99 + 0.98 * Mw)
+            # Convert widths and areas to meters or meters-squared for output
+            W = W*1000
+            A = A*(1000**2)
+            # D = 10**(-0.74 + 0.08 * Mw)
+            # Convert Mw to M0 for output
+            M0 = _eq_magnitude_to_moment(Mw)
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+            
+
+        elif fault_type=='Normal':
+            # Use length to calculate magnitude
+            Mw = 4.34 + 1.54 * np.log10(L/1000) # Convert to km
+            # Use magnitude to calculate W, A, and D
+            W = 10**(-1.14 + 0.35 * Mw)
+            A = 10**(-2.87 + 0.82 * Mw)
+            # Convert widths and areas to meters or meters-squared for output
+            W = W*1000
+            A = A*(1000**2)
+            # D = 10**(-4.45 + 0.63 * Mw)
+            # Convert Mw to M0 for output
+            M0 = _eq_magnitude_to_moment(Mw)
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+            
+
+        elif fault_type=='Strike_Slip':
+            # Use length to calculate magnitude
+            Mw = 4.33 + 1.49 * np.log10(L/1000) # Convert to km
+            # Use magnitude to calculate W, A, and D
+            W = 10**(-0.76 + 0.27 * Mw)
+            A = 10**(-3.42 + 0.90 * Mw)
+            # Convert widths and areas to meters or meters-squared for output
+            W = W*1000
+            A = A*(1000**2)
+            # D = 10**(-6.32 + 0.90 * Mw)
+            # Convert Mw to M0 for output
+            M0 = _eq_magnitude_to_moment(Mw)
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+
+    elif np.all(W!=None):
+        if fault_type=='Reverse':
+            # Use width to calculate magnitude
+            Mw = 4.37 + 1.95 * np.log10(W/1000) # Convert to km
+            # Use magnitude to calculate L, A, and D
+            L = 10**(-2.42 + 0.58 * Mw) 
+            A = 10**(-3.99 + 0.98 * Mw)
+            # Convert lengths and areas to meters or meters-squared for output
+            L = L*1000
+            A = A*(1000**2)
+            # D = 10**(-0.74 + 0.08 * Mw)
+            # Convert Mw to M0 for output
+            M0 = _eq_magnitude_to_moment(Mw)
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+            
+
+        elif fault_type=='Normal':
+            # Use width to calculate magnitude
+            Mw = 4.04 + 2.11 * np.log10(W/1000) # Convert to km
+            # Use magnitude to calculate L, A, and D
+            L = 10**(-1.88 + 0.50 * Mw)
+            A = 10**(-2.87 + 0.82 * Mw)
+            # Convert lengths and areas to meters or meters-squared for output
+            L = L*1000
+            A = A*(1000**2)
+            # D = 10**(-4.45 + 0.63 * Mw)
+            # Convert Mw to M0 for output
+            M0 = _eq_magnitude_to_moment(Mw)
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+            
+
+        elif fault_type=='Strike_Slip':
+            # Use width to calculate magnitude
+            Mw = 3.8 + 2.59 * np.log10(W/1000) # Convert to km
+            # Use magnitude to calculate L, A, and D
+            L = 10**(-2.57 + 0.62 * Mw)
+            A = 10**(-3.42 + 0.90 * Mw)
+            # Convert lengths and areas to meters or meters-squared for output
+            L = L*1000
+            A = A*(1000**2)
+            # D = 10**(-6.32 + 0.90 * Mw)
+            # Convert Mw to M0 for output
+            M0 = _eq_magnitude_to_moment(Mw)
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+
+    return L,W,A,D,M0
+
+def _blaser10_scaling(fault_type,mu,M0=None,L=None,W=None):
+    """
+    Implements calculation of rupture length (L), rupture width (W), 
+    rupture area (A), rupture average displacement (D), and scalar seismic moment (M0)
+    based on the scaling relationships of Blaser et al., 2010. 
+
+    Note that the Blaser et al relationships are based on Moment Magnitude, not scalar seismic
+    moment, but this function takes inputs of scalar seismic moment and converts those to 
+    magnitudes using the _eq_moment_to_magnitude function. This is to maintain consistency
+    of inputs between this function and the _leonard14_scaling function.
+
+    Similarly, the Blaser et al., 2010 relationships output lengths and widths in units of kms,
+    but the function expects values of length and width in meters and outputs lengths and widths in
+    meters to maintain consistency with the _leonard14_scaling function.
+
+    Blaser et al., 2010 do not provide relationships for either area or average displacement. Areas
+    are calculated as the product of lengths and widths determined by the scaling relationships or input, 
+    displacements are calculated assuming the relationship M0 = A * mu * average displacement and where
+    mu (shear modulus) is set by the value provided when instantiating the fault component.
+
+    Finally, Blaser et al., 2010 provides relationships for reverse, normal, and strike-slip, which
+    differs from the classification scheme used by Leonard, 2014. The correct type of fault must be provided
+    here, either "Reverse", "Normal", or "Strike_Slip"
+    
+    Can accept inputs of known scalar seismic moment (M0), length (L), or width (W)
+
+    Parameters
+    ----------
+    M0 : array of floats, optional
+        Seismic moments of events to calculate rupture parameters. 
+        The default is None.
+    L : array of floats, optional
+        Length of events to calculate rupture parameters. 
+        The default is None.
+    W : array of floats, optional
+        Width of events to calculate rupture parameters. The default is None.
+
+
+
+    Returns
+    -------
+    L : array of floats
+        Length of ruptures (m).
+    W : array of floats
+        Width of ruptures (m).
+    A : array of floats
+        Area of ruptures (m^2).
+    D : array of floats
+        Displacement of ruptures (m).
+    M0 : array of floats
+        Seismic moment of ruptures (N-m).
+    """
+
+    if np.all(M0==None) & np.all(L==None) & np.all(W==None):
+        raise Exception('Must provide an input for either "M0", "L", "W"')
+    if np.all(M0!=None) & np.all(L!=None) & np.all(W!=None):
+        raise Exception('Cannot provide values for both "M0",  "L" , and "W"')
+
+    if np.all(M0!=None):
+        # Convert provided moment to magnitude
+        Mw = _eq_moment_to_magnitude(M0)
+        if fault_type=='Reverse':
+            L = 10**(-2.37 + 0.57 * Mw) 
+            W = 10**(-1.86 + 0.46 * Mw)
+            # Convert to meters
+            L = L*1000
+            W = W*1000
+            # Calculate area (m^2)
+            A = L*W 
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+        elif fault_type=='Normal':
+            L = 10**(-1.91 + 0.52 * Mw)
+            W = 10**(-1.20 + 0.36 * Mw)
+            # Convert to meters
+            L = L*1000
+            W = W*1000
+            # Calculate area (m^2)
+            A = L*W 
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+
+        elif fault_type=='Strike_Slip':
+            L = 10**(-2.69 + 0.64 * Mw)
+            W = 10**(-1.12 + 0.33 * Mw)
+            # Convert to meters
+            L = L*1000
+            W = W*1000
+            # Calculate area (m^2)
+            A = L*W 
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+
+    elif np.all(L!=None):
+        if fault_type=='Reverse':
+            # Use length to calculate magnitude
+            Mw = (np.log10(L/1000) + 2.37)/0.57
+            # Use magnitude to calculate width
+            W = 10**(-1.86 + 0.46 * Mw)
+            # Convert to meters
+            W = W*1000
+            # Calculate area (m^2)
+            A = L*W 
+            # Convert Mw to M0 for output
+            M0 = _eq_magnitude_to_moment(Mw)
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+
+        elif fault_type=='Normal':
+            # Use length to calculate magnitude
+            Mw = (np.log10(L/1000) + 1.91)/0.52
+            # Use magnitude to calculate width
+            W = 10**(-1.20 + 0.36 * Mw)
+            # Convert to meters
+            W = W*1000
+            # Calculate area (m^2)
+            A = L*W 
+            # Convert Mw to M0 for output
+            M0 = _eq_magnitude_to_moment(Mw)
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+            
+        elif fault_type=='Strike_Slip':
+            # Use length to calculate magnitude
+            Mw = (np.log10(L/1000) + 2.69)/0.64
+            # Use magnitude to calculate width
+            W = 10**(-1.12 + 0.33 * Mw)
+            # Convert to meters
+            W = W*1000
+            # Calculate area (m^2)
+            A = L*W 
+            # Convert Mw to M0 for output
+            M0 = _eq_magnitude_to_moment(Mw)
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+
+    elif np.all(W!=None):
+        if fault_type=='Reverse':
+            # Use width to calculate magnitude
+            Mw = (np.log10(W/1000) + 1.86)/0.46
+            # Use magnitude to calculate length
+            L = 10**(-2.37 + 0.57 * Mw)
+            # Convert to meters
+            L = L*1000
+            # Calculate area (m^2)
+            A = L*W 
+            # Convert Mw to M0 for output
+            M0 = _eq_magnitude_to_moment(Mw)
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+
+        elif fault_type=='Normal':
+            # Use width to calculate magnitude
+            Mw = (np.log10(W/1000) + 1.2)/0.35
+            # Use magnitude to calculate length
+            L = 10**(-1.91 + 0.52 * Mw)
+            # Convert to meters
+            L = L*1000
+            # Calculate area (m^2)
+            A = L*W 
+            # Convert Mw to M0 for output
+            M0 = _eq_magnitude_to_moment(Mw)
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+
+        elif fault_type=='Strike_Slip':
+            # Use width to calculate magnitude
+            Mw = (np.log10(W/1000) + 1.12)/0.33
+            # Use magnitude to calculate length
+            L = 10**(-2.69 + 0.64 * Mw)
+            # Convert to meters
+            L = L*1000
+            # Calculate area (m^2)
+            A = L*W 
+            # Convert Mw to M0 for output
+            M0 = _eq_magnitude_to_moment(Mw)
+            # Calculate displacement (m)
+            D = M0 / (A * mu)
+
+    return L,W,A,D,M0
+
 def _aftershocks(Mw_parents,M0_parents,Mw_min,Mw_max,
                   seed,b_d,delta_m_star,c,p,d,q):
     """
@@ -856,7 +1233,7 @@ def _find_children_to_remove(ix,event_id,remove_id):
 
 def _parse_events_dipping(xs,ys,zs,strike,ss,ds,mu,nu,events,subevents,event_ids,topo,zsr):
     """
-    Produces an interable containing a sequence of tuples suitable for the _calc_elastic_dipping_mp function
+    Produces an iterable containing a sequence of tuples suitable for the _calc_elastic_dipping_mp function
 
     Parameters
     ----------
@@ -921,7 +1298,7 @@ def _parse_events_dipping(xs,ys,zs,strike,ss,ds,mu,nu,events,subevents,event_ids
 
 def _parse_events_vertical(xs,ys,zs,dip,ss,ds,mu,nu,events,subevents,event_ids,topo,zsr):
     """
-    Produces an interable containing a sequence of tuples suitable for the _calc_elastic_vertical_mp function
+    Produces an iterable containing a sequence of tuples suitable for the _calc_elastic_vertical_mp function
     
 
     Parameters
@@ -1540,6 +1917,14 @@ class EarthquakeSequence:
      Leonard, M. (2014). Self-Consistent Earthquake Fault-Scaling Relations: Update
      and Extension to Stable Continental Strike-Slip Faults, Bulletin of the 
      Seismological Society of America, 104(6), 2953-2965
+
+     Wells, D.L., Coppersmith, K.J. (1994), New empirical relationships among magnitude,
+     rupture length, rupture width, rupture area, and surface displacement, Bulletin
+     of the Seismological Society of America, 84(4), 974-1002
+
+     Blaser, L., Kruger, F. Ohrnberger, M., Scherbaum, F. (2010), Scaling relations of
+     earthquake source parameter estimates with special focus on subduction environment, 
+     Bulletin of the Seismological Society of America, 100(6), 2914-2926
      
      Okada, Y. (1992), Internal deformation due to shear and tensile faults in a
      half-space, Bulletin of the Seismological Society of America, 82(2), 1018-1040
@@ -1621,7 +2006,7 @@ class EarthquakeSequence:
             },
         }
     
-    def __init__(self, grid, fault, clip_to='moment', moment_fraction = 1, parallel = False, num_cores = None,):
+    def __init__(self, grid, fault, rupture_scaling='L14',fault_type='Interplate_DS',clip_to='moment', moment_fraction = 1, parallel = False, num_cores = None, num_events_for_parallel=0):
         """
         
 
@@ -1630,7 +2015,25 @@ class EarthquakeSequence:
         grid : RasterModelGrid or HexModelGrid
             Landlab model grid.
         fault : Fault
-            Fault object created by either the DippingFault or VerticalFault components. 
+            Fault object created by either the DippingFault or VerticalFault components.
+        rupture_scaling : str, optional
+            Choice of which set of scaling relationships to use for establishing relationships between
+            the length, width, area, displacement, and moment of individual earthquake ruptures. Valid inputs are:
+                "L14" - Will use relationships defined in Leonard, 2014, BSSA,
+                "WC94" - Will use relationships defined in Wells & Coppersmith, 1994, BSSA,
+                "B10" - Will use relationships defined in Blaser et al., 2010, BSSA.
+            The default is "L14".
+        fault_type : str, optional
+            The type of fault for earthquake scaling relationships. The input here must be consistent with the choice
+            of rupture scaling reference to use as different references define different types of faults. Valid values arguments are:
+                "Interplate_DS"  - interplate dip-slip fault - valid for L14 rupture scaling,
+                "SCR_DS" - stable continental region dip-slip fault - valid for L14 rupture scaling,
+                "Interplate_SS" - interplate strike-slip fault - valid for L14 rupture scaling,
+                "SCR_SS" - stable continental region strike-slip fault - valid for L14 rupture scaling,
+                "Reverse" - reverse fault - valid for WC94 or B10 rupture scaling,
+                "Normal" - normal fault - valid for WC94 or B10 rupture scaling,
+                "Strike_Slip" - strike-slip fault - valid for WC94 or B10 rupture scaling.
+            The default is 'Interplate_DS'. 
         clip_to : str, optional
             Choice of quantity to use to clip the earthquake sequence, choices are 'moment'
             or 'displacement'. The default is 'moment', which means that the total accumulated
@@ -1667,6 +2070,17 @@ class EarthquakeSequence:
             machine, then a warning will be displayed and the number of cores will be
             set to the maximum available. To query the number of cores on a machine,
             use os.cpu_count() after importing os.
+        num_events_for_parallel : int, optional
+            The minimum number of events to trigger the use of parallel processing for a
+            given timestep. The default value is 0, so if left at this default value and 
+            with "parallel" = True, any timesteps with earthquakes will use parallel processing.
+            This parameter is provided because using parallel processing has significant
+            start up time for each step and so for small numbers of events in a timestep,
+            it may not be computationally efficient to use parallel processing, but for other
+            timesteps where more events occur, it maybe be efficient. You can estimate what
+            the appropriate number for this parameter might be by using the "profile_parallel"
+            method. The "profile_parallel" method must be run after an earthquake sequence is
+            generated.
 
             
         Returns
@@ -1693,162 +2107,58 @@ class EarthquakeSequence:
         
         self.grid = grid
         self.fault = fault
+        self.rupture_scaling = rupture_scaling
+        self.fault_type = fault_type
         self.clip_to = clip_to
         self.moment_fraction = moment_fraction
         self.parallel = parallel
         self.num_cores = num_cores
+        self.num_events_for_parallel = num_events_for_parallel
         
-        # Uses the Leonard 2014 scaling to estimate the maximum moment and magnitude
-        # based on a provided total fault area and input fault geometry, i.e., length a
-        # and width.
-        #
-        # Selects the minimum of the three estimates
-        
-        min_val = ['Area','Length','Width']
-        if type(fault) == DippingFault:
-            if self.fault._fault_type=='Interplate_DS':
-                M0_1 = _X_func(1.5,6.098,self.fault._total_area)
-                if self.fault._length < 5360:
-                    M0_2 = _X_func(3.0,6.098,self.fault._length[0])
-                else:
-                    M0_2 = _X_func(2.5,7.963,self.fault._length[0])
-                    
-                if self.fault._total_width < 5360:
-                    M0_3 = _X_func(3.0,6.098,self.fault._length[0])
-                else:
-                    M0_3 = _X_func(3.75,3.301,self.fault._total_width[0])
-                M0 = np.min((M0_1,M0_2,M0_3))
-                ix =np.argmin((M0_1,M0_2,M0_3))
-            elif self.fault._fault_type=='Interplate_SS':
-                M0_1 = _X_func(1.5,6.087,self.fault._total_area)
-                if self.fault._length < 3400:
-                    M0_2 = _X_func(3.0,6.087,self.fault._length[0])
-                elif (self.fault._length >= 3400) & (self.fault._length<40000):
-                    M0_2 = _X_func(2.5,7.851,self.fault._length[0])
-                elif self.fault._length >= 40000:
-                    M0_2 = _X_func(1.5,12.45,self.fault._length[0])
-                
-                if self.fault._total_width < 3400:
-                    M0_3 = _X_func(3.0,6.087,self.fault._length[0])
-                elif (self.fault._total_width>=3400) & (self.fault._total_width<17500):
-                    M0_3 = _X_func(3.75,3.441,self.fault._total_width[0])
-                else:
-                    M0_3 = np.inf
-                    
-                M0 = np.min((M0_1,M0_2,M0_3))
-                ix =np.argmin((M0_1,M0_2,M0_3))
-            elif self.fault._fault_type=='SCR_DS':
-                M0_1 = _X_func(1.5,6.38,self.fault._total_area)
-                if self.fault._length < 2500:
-                    M0_2 = _X_func(3.0,6.382,self.fault._length[0])
-                else:
-                    M0_2 = _X_func(2.5,8.077,self.fault._length[0])
-                    
-                if self.fault._total_width < 2500:
-                    M0_3 = _X_func(3.0,6.382,self.fault._length[0])
-                else:
-                    M0_3 = _X_func(3.75,3.84,self.fault._total_width[0])
-                    
-                M0 = np.min((M0_1,M0_2,M0_3))
-                ix =np.argmin((M0_1,M0_2,M0_3))
-            elif self.fault._fault_type=='SCR_SS':
-                M0_1 = _X_func(1.5,6.370,self.fault._total_area)
-                if self.fault._length < 1600:
-                    M0_2 = _X_func(3.0,6.370,self.fault._length[0])
-                elif (self.fault._length >= 1600) & (self.fault._length<60000):
-                    M0_2 = _X_func(2.5,7.972,self.fault._length[0])
-                elif self.fault._length >= 60000:
-                    M0_2 = _X_func(1.5,12.750,self.fault._length[0])
-                    
-                if self.fault._total_width < 1600:
-                    M0_3 = _X_func(3.0,6.370,self.fault._length[0])
-                elif (self.fault._total_width >= 1600) & (self.fault._total_width < 18000):
-                    M0_3 = _X_func(3.75,3.966,self.fault._total_width[0])
-                else:
-                    M0_3 = np.inf
-                    
-                M0 = np.min((M0_1,M0_2,M0_3))
-                ix =np.argmin((M0_1,M0_2,M0_3))
-                
-            Mw = _eq_moment_to_magnitude(M0)
-            self.fault_M0_max = M0
-            self.fault_Mw_max = Mw
-            self.fault_max_param = min_val[ix]
-            
-        elif type(fault) == VerticalFault:
-            if self.fault._fault_type=='Interplate_DS':
-                M0_1 = _X_func(1.5,6.098,self.fault._total_area)
-                if self.fault._total_length < 5360:
-                    M0_2 = _X_func(3.0,6.098,self.fault._total_length)
-                else:
-                    M0_2 = _X_func(2.5,7.963,self.fault._total_length)
-                    
-                if self.fault._total_width < 5360:
-                    M0_3 = _X_func(3.0,6.098,self.fault._total_length)
-                else:
-                    M0_3 = _X_func(3.75,3.301,self.fault._total_width)
-                    
-                M0 = np.min((M0_1,M0_2,M0_3))
-                ix =np.argmin((M0_1,M0_2,M0_3))
-            elif self.fault._fault_type=='Interplate_SS':
-                M0_1 = _X_func(1.5,6.087,self.fault._total_area)
-                if self.fault._total_length < 3400:
-                    M0_2 = _X_func(3.0,6.087,self.fault._total_length)
-                elif (self.fault._total_length >= 3400) & (self.fault._total_length<40000):
-                    M0_2 = _X_func(2.5,7.851,self.fault._total_length)
-                elif self.fault._total_length >= 40000:
-                    M0_2 = _X_func(1.5,12.45,self.fault._total_length)
-                
-                if self.fault._total_width < 3400:
-                    M0_3 = _X_func(3.0,6.087,self.fault._total_length)
-                elif (self.fault._total_width>=3400) & (self.fault._total_width<17500):
-                    M0_3 = _X_func(3.75,3.441,self.fault._total_width)
-                else:
-                    # M0_3 = np.array([np.inf])
-                    M0_3 = np.inf
-                
-                M0 = np.min((M0_1,M0_2,M0_3))
-                ix =np.argmin((M0_1,M0_2,M0_3))
-            elif self.fault._fault_type=='SCR_DS':
-                M0_1 = _X_func(1.5,6.38,self.fault._total_area)
-                if self.fault._total_length < 2500:
-                    M0_2 = _X_func(3.0,6.382,self.fault._total_length)
-                else:
-                    M0_2 = _X_func(2.5,8.077,self.fault._total_length)
-                    
-                if self.fault._total_width < 2500:
-                    M0_3 = _X_func(3.0,6.382,self.fault._total_length)
-                else:
-                    M0_3 = _X_func(3.75,3.84,self.fault._total_width)
-                    
-                M0 = np.min((M0_1,M0_2,M0_3))
-                ix =np.argmin((M0_1,M0_2,M0_3))
-            elif self.fault._fault_type=='SCR_SS':
-                M0_1 = _X_func(1.5,6.370,self.fault._total_area)
-                if self.fault._total_length < 1600:
-                    M0_2 = _X_func(3.0,6.370,self.fault._total_length)
-                elif (self.fault._total_length >= 1600) & (self.fault._total_length<60000):
-                    M0_2 = _X_func(2.5,7.972,self.fault._total_length)
-                elif self.fault._total_length >= 60000:
-                    M0_2 = _X_func(1.5,12.750,self.fault._total_length)
-                    
-                if self.fault._total_width < 1600:
-                    M0_3 = _X_func(3.0,6.370,self.fault._total_length)
-                elif (self.fault._total_width >= 1600) & (self.fault._total_width < 18000):
-                    M0_3 = _X_func(3.75,3.966,self.fault._total_width)
-                else:
-                    # M0_3 = np.array([np.inf])
-                    M0_3 = np.inf
-                    
-                M0 = np.min((M0_1,M0_2,M0_3))
-                ix =np.argmin((M0_1,M0_2,M0_3))
-            
-            
-            Mw = _eq_moment_to_magnitude(M0)
-            self.fault_M0_max = M0
-            self.fault_Mw_max = Mw
-            self.fault_max_param = min_val[ix]
+        # Check consistency of inputs for the rupture scaling and fault type
+        if self._rupture_scaling=='L14':
+            if (self._fault_type=='Interplate_DS') | (self._fault_type=='Interplate_SS') | (self._fault_type=='SCR_DS') | (self._fault_type=='SCR_SS'):
+                pass 
+            else:
+                raise ValueError('For "L14" rupture scaling, the only valid inputs for "fault_type" are "Interplate_DS", "Interplate_SS", "SCR_DS", or "SCR_SS".')
+        elif (self._rupture_scaling=='WC94') | (self._rupture_scaling=='B10'):
+            if (self._fault_type=='Reverse') | (self._fault_type=='Normal') | (self._fault_type=='Strike_Slip'):
+                pass 
+            else:
+                raise ValueError('For "WC94" or "B10" rupture scaling, the only valid inputs for "fault_type" are "Reverse", "Normal", "Strike_Slip".')
 
+        self._calc_max_moment()
+
+    
+    @property
+    def rupture_scaling(self):
+        """
+        String defining which set of rupture scaling relationships to use.
+
+        """
+        return self._rupture_scaling
+
+    @rupture_scaling.setter 
+    def rupture_scaling(self,new_rupture_scaling):
+        if (new_rupture_scaling=='L14') | (new_rupture_scaling=='WC94') | (new_rupture_scaling=='B10'):
+            self._rupture_scaling = new_rupture_scaling 
+        else:
+            raise ValueError('Entry provided for "rupture_scaling" must be "L14", "WC94", or "B10".')
+
+    @property
+    def fault_type(self):
+        """
+        String defining the type of fault
+
+        """
+        return self._fault_type
+    
+    @fault_type.setter
+    def fault_type(self,new_fault_type):
+        if (new_fault_type=='Interplate_DS') | (new_fault_type=='Interplate_SS') | (new_fault_type=='SCR_DS') | (new_fault_type=='SCR_SS' ) | (new_fault_type=='Reverse') | (new_fault_type=='Normal') | (new_fault_type=='Strike_Slip'):
+            self._fault_type = new_fault_type
+        else:
+            raise ValueError('Entry provided for "fault_type" must be "Interplate_DS", "Interplate_SS", "SCR_DS", "SCR_SS", "Reverse", "Normal", or "Strike_Slip"')
 
     @property
     def clip_to(self):
@@ -1891,10 +2201,319 @@ class EarthquakeSequence:
             else:
                 raise ValueError('Value provided to num_cores must be an integer')
         
+    @property 
+    def num_events_for_parallel(self):
+        return self._num_events_for_parallel
+
+    @num_events_for_parallel.setter 
+    def num_events_for_parallel(self,new_num_events_for_parallel):
+        self._num_events_for_parallel = new_num_events_for_parallel
+
     # Dump variable names
     def variable_names(self):
         v = vars(self)
         pprint.pprint(list(v.keys()))
+
+    def _calc_max_moment(self):
+        # Uses selected scaling relationships to estimate the maximum moment and magnitude
+        # based on a provided total fault area and input fault geometry, i.e., length a
+        # and width.
+        #
+        # Selects the minimum of the three estimates
+        
+        min_val = ['Area','Length','Width']
+        if type(self.fault) == DippingFault:
+            if self._fault_type=='Interplate_DS':
+                M0_1 = _X_func(1.5,6.098,self.fault._total_area)
+                if self.fault._length < 5360:
+                    M0_2 = _X_func(3.0,6.098,self.fault._length[0])
+                else:
+                    M0_2 = _X_func(2.5,7.963,self.fault._length[0])
+                    
+                if self.fault._total_width < 5360:
+                    M0_3 = _X_func(3.0,6.098,self.fault._length[0])
+                else:
+                    M0_3 = _X_func(3.75,3.301,self.fault._total_width[0])
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3))
+            elif self._fault_type=='Interplate_SS':
+                M0_1 = _X_func(1.5,6.087,self.fault._total_area)
+                if self.fault._length < 3400:
+                    M0_2 = _X_func(3.0,6.087,self.fault._length[0])
+                elif (self.fault._length >= 3400) & (self.fault._length<40000):
+                    M0_2 = _X_func(2.5,7.851,self.fault._length[0])
+                elif self.fault._length >= 40000:
+                    M0_2 = _X_func(1.5,12.45,self.fault._length[0])
+                
+                if self.fault._total_width < 3400:
+                    M0_3 = _X_func(3.0,6.087,self.fault._length[0])
+                elif (self.fault._total_width>=3400) & (self.fault._total_width<17500):
+                    M0_3 = _X_func(3.75,3.441,self.fault._total_width[0])
+                else:
+                    M0_3 = np.inf
+                    
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3))
+            elif self._fault_type=='SCR_DS':
+                M0_1 = _X_func(1.5,6.38,self.fault._total_area)
+                if self._length < 2500:
+                    M0_2 = _X_func(3.0,6.382,self.fault._length[0])
+                else:
+                    M0_2 = _X_func(2.5,8.077,self.fault._length[0])
+                    
+                if self.fault._total_width < 2500:
+                    M0_3 = _X_func(3.0,6.382,self.fault._length[0])
+                else:
+                    M0_3 = _X_func(3.75,3.84,self.fault._total_width[0])
+                    
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3))
+            elif self._fault_type=='SCR_SS':
+                M0_1 = _X_func(1.5,6.370,self.fault._total_area)
+                if self.fault._length < 1600:
+                    M0_2 = _X_func(3.0,6.370,self.fault._length[0])
+                elif (self.fault._length >= 1600) & (self.fault._length<60000):
+                    M0_2 = _X_func(2.5,7.972,self.fault._length[0])
+                elif self.fault._length >= 60000:
+                    M0_2 = _X_func(1.5,12.750,self.fault._length[0])
+                    
+                if self.fault._total_width < 1600:
+                    M0_3 = _X_func(3.0,6.370,self.fault._length[0])
+                elif (self.fault._total_width >= 1600) & (self.fault._total_width < 18000):
+                    M0_3 = _X_func(3.75,3.966,self.fault._total_width[0])
+                else:
+                    M0_3 = np.inf
+        
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3))
+            elif (self._rupture_scaling=='B10') & (self._fault_type=='Reverse'):
+                M0_1 = np.inf # No area relationship in Blaser et al., 2010
+
+                Mw_2 = (np.log10(self.fault._length[0]/1000)+2.37)/0.57
+                M0_2 = _eq_magnitude_to_moment(Mw_2)
+
+                Mw_3 = (np.log10(self.fault._total_width[0]/1000)+1.86)/0.46
+                M0_3 = _eq_magnitude_to_moment(Mw_3)
+
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3))
+            elif (self._rupture_scaling=='B10') & (self._fault_type=='Normal'):
+                M0_1 = np.inf # No area relationship in Blaser et al., 2010
+
+                Mw_2 = (np.log10(self.fault._length[0]/1000)+1.91)/0.52
+                M0_2 = _eq_magnitude_to_moment(Mw_2)
+
+                Mw_3 = (np.log10(self.fault._total_width[0]/1000)+1.20)/0.36
+                M0_3 = _eq_magnitude_to_moment(Mw_3)
+
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3)) 
+            elif (self._rupture_scaling=='B10') & (self._fault_type=='Strike_Slip'):
+                M0_1 = np.inf # No area relationship in Blaser et al., 2010
+
+                Mw_2 = (np.log10(self.fault._length[0]/1000)+2.69)/0.64
+                M0_2 = _eq_magnitude_to_moment(Mw_2)
+
+                Mw_3 = (np.log10(self.fault._total_width[0]/1000)+1.12)/0.33
+                M0_3 = _eq_magnitude_to_moment(Mw_3)
+
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3))
+            elif (self._rupture_scaling=='WC94') & (self._fault_type=='Reverse'):
+                Mw_1 = 4.33 + 0.90*np.log10(self.fault._total_area/1e6)
+                M0_1 = _eq_magnitude_to_moment(Mw_1)
+
+                Mw_2 = 4.49 + 1.49*np.log10(self.fault._length[0]/1000)   
+                M0_2 = _eq_magnitude_to_moment(Mw_2)
+
+                Mw_3 = 4.37 + 1.95*np.log10(self.fault._total_width[0]/1000)
+                M0_3 = _eq_magnitude_to_moment(Mw_3) 
+
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3)) 
+            elif (self._rupture_scaling=='WC94') & (self._fault_type=='Normal'):
+                Mw_1 = 3.93 + 1.02*np.log10(self.fault._total_area/1e6)
+                M0_1 = _eq_magnitude_to_moment(Mw_1)
+
+                Mw_2 = 4.34 + 1.54*np.log10(self.fault._length[0]/1000)   
+                M0_2 = _eq_magnitude_to_moment(Mw_2)
+
+                Mw_3 = 4.04 + 2.11*np.log10(self.fault._total_width[0]/1000)
+                M0_3 = _eq_magnitude_to_moment(Mw_3) 
+
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3))
+            elif (self._rupture_scaling=='WC94') & (self._fault_type=='Strike_Slip'):
+                Mw_1 = 3.98 + 1.02*np.log10(self.fault._total_area/1e6)
+                M0_1 = _eq_magnitude_to_moment(Mw_1)
+
+                Mw_2 = 4.33 + 1.49*np.log10(self.fault._length[0]/1000)   
+                M0_2 = _eq_magnitude_to_moment(Mw_2)
+
+                Mw_3 = 3.8 + 2.59*np.log10(self.fault._total_width[0]/1000)
+                M0_3 = _eq_magnitude_to_moment(Mw_3) 
+
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3))           
+
+            Mw = _eq_moment_to_magnitude(M0)
+            self.fault_M0_max = M0
+            self.fault_Mw_max = Mw
+            self.fault_max_param = min_val[ix]
+            
+        elif type(self.fault) == VerticalFault:
+            if self._fault_type=='Interplate_DS':
+                M0_1 = _X_func(1.5,6.098,self.fault._total_area)
+                if self.fault._total_length < 5360:
+                    M0_2 = _X_func(3.0,6.098,self.fault._total_length)
+                else:
+                    M0_2 = _X_func(2.5,7.963,self.fault._total_length)
+                    
+                if self.fault._total_width < 5360:
+                    M0_3 = _X_func(3.0,6.098,self.fault._total_length)
+                else:
+                    M0_3 = _X_func(3.75,3.301,self.fault._total_width)
+                    
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3))
+            elif self._fault_type=='Interplate_SS':
+                M0_1 = _X_func(1.5,6.087,self.fault._total_area)
+                if self.fault._total_length < 3400:
+                    M0_2 = _X_func(3.0,6.087,self.fault._total_length)
+                elif (self.fault._total_length >= 3400) & (self.fault._total_length<40000):
+                    M0_2 = _X_func(2.5,7.851,self.fault._total_length)
+                elif self.fault._total_length >= 40000:
+                    M0_2 = _X_func(1.5,12.45,self.fault._total_length)
+                
+                if self.fault._total_width < 3400:
+                    M0_3 = _X_func(3.0,6.087,self.fault._total_length)
+                elif (self.fault._total_width>=3400) & (self.fault._total_width<17500):
+                    M0_3 = _X_func(3.75,3.441,self.fault._total_width)
+                else:
+                    # M0_3 = np.array([np.inf])
+                    M0_3 = np.inf
+                
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3))
+            elif self._fault_type=='SCR_DS':
+                M0_1 = _X_func(1.5,6.38,self.fault._total_area)
+                if self.fault._total_length < 2500:
+                    M0_2 = _X_func(3.0,6.382,self.fault._total_length)
+                else:
+                    M0_2 = _X_func(2.5,8.077,self.fault._total_length)
+                    
+                if self.fault._total_width < 2500:
+                    M0_3 = _X_func(3.0,6.382,self.fault._total_length)
+                else:
+                    M0_3 = _X_func(3.75,3.84,self.fault._total_width)
+                    
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3))
+            elif self._fault_type=='SCR_SS':
+                M0_1 = _X_func(1.5,6.370,self.fault._total_area)
+                if self.fault._total_length < 1600:
+                    M0_2 = _X_func(3.0,6.370,self.fault._total_length)
+                elif (self.fault._total_length >= 1600) & (self.fault._total_length<60000):
+                    M0_2 = _X_func(2.5,7.972,self.fault._total_length)
+                elif self.fault._total_length >= 60000:
+                    M0_2 = _X_func(1.5,12.750,self.fault._total_length)
+                    
+                if self.fault._total_width < 1600:
+                    M0_3 = _X_func(3.0,6.370,self.fault._total_length)
+                elif (self.fault._total_width >= 1600) & (self.fault._total_width < 18000):
+                    M0_3 = _X_func(3.75,3.966,self.fault._total_width)
+                else:
+                    # M0_3 = np.array([np.inf])
+                    M0_3 = np.inf
+                    
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3))
+            elif (self._rupture_scaling=='B10') & (self._fault_type=='Reverse'):
+                M0_1 = np.inf # No area relationship in Blaser et al., 2010
+
+                Mw_2 = (np.log10(self.fault._total_length/1000)+2.37)/0.57
+                M0_2 = _eq_magnitude_to_moment(Mw_2)
+
+                Mw_3 = (np.log10(self.fault._total_width/1000)+1.86)/0.46
+                M0_3 = _eq_magnitude_to_moment(Mw_3)
+
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3))
+            elif (self._rupture_scaling=='B10') & (self._fault_type=='Normal'):
+                M0_1 = np.inf # No area relationship in Blaser et al., 2010
+
+                Mw_2 = (np.log10(self.fault._total_length/1000)+1.91)/0.52
+                M0_2 = _eq_magnitude_to_moment(Mw_2)
+
+                Mw_3 = (np.log10(self.fault._total_width/1000)+1.20)/0.36
+                M0_3 = _eq_magnitude_to_moment(Mw_3)
+
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3)) 
+            elif (self._rupture_scaling=='B10') & (self._fault_type=='Strike_Slip'):
+                M0_1 = np.inf # No area relationship in Blaser et al., 2010
+
+                Mw_2 = (np.log10(self.fault._total_length/1000)+2.69)/0.64
+                M0_2 = _eq_magnitude_to_moment(Mw_2)
+
+                Mw_3 = (np.log10(self.fault._total_width/1000)+1.12)/0.33
+                M0_3 = _eq_magnitude_to_moment(Mw_3)
+
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3))
+            elif (self._rupture_scaling=='WC94') & (self._fault_type=='Reverse'):
+                Mw_1 = 4.33 + 0.90*np.log10(self.fault._total_area/1e6)
+                M0_1 = _eq_magnitude_to_moment(Mw_1)
+
+                Mw_2 = 4.49 + 1.49*np.log10(self.fault._total_length/1000)   
+                M0_2 = _eq_magnitude_to_moment(Mw_2)
+
+                Mw_3 = 4.37 + 1.95*np.log10(self.fault._total_width/1000)
+                M0_3 = _eq_magnitude_to_moment(Mw_3) 
+
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3)) 
+            elif (self._rupture_scaling=='WC94') & (self._fault_type=='Normal'):
+                Mw_1 = 3.93 + 1.02*np.log10(self.fault._total_area/1e6)
+                M0_1 = _eq_magnitude_to_moment(Mw_1)
+
+                Mw_2 = 4.34 + 1.54*np.log10(self.fault._total_length/1000)   
+                M0_2 = _eq_magnitude_to_moment(Mw_2)
+
+                Mw_3 = 4.04 + 2.11*np.log10(self.fault._total_width/1000)
+                M0_3 = _eq_magnitude_to_moment(Mw_3) 
+
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3))
+            elif (self._rupture_scaling=='WC94') & (self._fault_type=='Strike_Slip'):
+                Mw_1 = 3.98 + 1.02*np.log10(self.fault._total_area/1e6)
+                M0_1 = _eq_magnitude_to_moment(Mw_1)
+
+                Mw_2 = 4.33 + 1.49*np.log10(self.fault._total_length/1000)   
+                M0_2 = _eq_magnitude_to_moment(Mw_2)
+
+                Mw_3 = 3.8 + 2.59*np.log10(self.fault._total_width/1000)
+                M0_3 = _eq_magnitude_to_moment(Mw_3) 
+
+                M0 = np.min((M0_1,M0_2,M0_3))
+                ix =np.argmin((M0_1,M0_2,M0_3))  
+            
+            
+            Mw = _eq_moment_to_magnitude(M0)
+            self.fault_M0_max = M0
+            self.fault_Mw_max = Mw
+            self.fault_max_param = min_val[ix]
+
+    def _calc_rupture_scaling(self,M0=None,L=None,W=None):
+
+        if self._rupture_scaling=='L14':
+            L,W,A,D,M0 = _leonard14_scaling(self._fault_type,M0=M0,L=L,W=W)
+        elif self._rupture_scaling=='WC94':
+            L,W,A,D,M0 = _wc94_scaling(self._fault_type,self.fault._mu,M0=M0,L=L,W=W)
+        elif self._rupture_scaling=='B10':
+            L,W,A,D,M0 = _blaser10_scaling(self._fault_type,self.fault._mu,M0=M0,L=L,W=W)
+
+        return L,W,A,D,M0
     
     def _ruptures_on_vert_fault(self,L,W,A,D,M0,Mw,verbose,seed=1,stay_on_fault=True,
                                 rupture_interseismic=False,is_fixed_max=False,
@@ -1912,6 +2531,10 @@ class EarthquakeSequence:
         if np.any(np.array(self.fault._panel_types)=='A'):
             above = True
             aix = [idx for idx, value in enumerate(self.fault._panel_types[0]) if value =='A'][0]
+            aw = self.fault._fz[0,cix] - self.fault._fz[0,aix] # Width of above seismogenic zone
+        elif (np.any(np.array(self.fault._panel_types)=='AI')):
+            above = True
+            aix = [idx for idx, value in enumerate(self.fault._panel_types[0]) if value =='AI'][0]
             aw = self.fault._fz[0,cix] - self.fault._fz[0,aix] # Width of above seismogenic zone
         else:
             above = False
@@ -2091,6 +2714,200 @@ class EarthquakeSequence:
     
         return Events,SubEvents
 
+    def _ruptures_on_vert_fault_disp_weighted(self,L,W,A,D,M0,Mw,verbose,seed=1,rupture_interseismic=False):
+
+        # Establish event details
+        num_events = L.shape[0]
+        event_id = np.arange(0,num_events,1)
+        
+        # Start random number generator
+        rng = np.random.default_rng(seed=seed)
+
+        # Generate empty array of rupture centers
+        lc = np.zeros(L.shape[0])
+        wc = np.zeros(L.shape[0])
+
+        # Generate array to store maximum displacement as events are placed
+        max_disp=np.zeros(L.shape[0])
+
+        # Set up an empty array to track total displacement
+        # This array is the same dimensions as the self.fault._FX, self._fault._FY, and self.fault._FZ
+        # arrays, i.e., it includes interseismic areas, but when tracking displacement it will not
+        # include interseismic displacements in the tracking. This means that when "rutpure_interseismic"
+        # is set to True, that portions of ruputures that extend into the lower interseismic zone will
+        # not bias the displacement weighting.
+        DISP = np.zeros(self.fault._FY.shape)
+        # w_vec = self.fault._FZ[:,0] 
+        # l_vec = self.fault._FY[0,:] 
+
+        # Set up index array
+        IX = np.arange(0,len(DISP.ravel()),1).astype(int).reshape(DISP.shape)
+
+        # Get indices of A and C panels
+        cix = [idx for idx, value in enumerate(self.fault._panel_types[0]) if value =='C'][0]
+
+        # # Transform w_vec
+        # w_vec = w_vec - (self.fault._fz[0,cix] + self.fault._total_width/2)
+
+        # Transform FZ so that 0 is in the center of the seismogenic zone 
+        FZT = self.fault._FZ - (self.fault._fz[0,cix] + self.fault._total_width/2)
+
+        bw = self.fault._fz[0,-1] - self.fault._fz[0,-2] # Width below seismogenic zone
+        if np.any(np.array(self.fault._panel_types)=='A'):
+            above = True
+            aix = [idx for idx, value in enumerate(self.fault._panel_types[0]) if value =='A'][0]
+            aw = self.fault._fz[0,cix] - self.fault._fz[0,aix] # Width of above seismogenic zone
+        elif (np.any(np.array(self.fault._panel_types)=='AI')):
+            above = True
+            aix = [idx for idx, value in enumerate(self.fault._panel_types[0]) if value =='AI'][0]
+            aw = self.fault._fz[0,cix] - self.fault._fz[0,aix] # Width of above seismogenic zone
+        else:
+            above = False
+        
+        for j in range(num_events):
+            if not(rupture_interseismic):
+                W_2 = W[j]/2
+                if (above) & (W_2 > aw):
+                    w_min_bound = -(self.fault._total_width/2 - (W_2-aw))
+                    w_max_bound = self.fault._total_width/2 - W_2
+                elif above:
+                    w_min_bound = -self.fault._total_width/2
+                    w_max_bound = self.fault._total_width/2 - W_2
+                else:
+                    w_min_bound = -(self.fault._total_width/2 - W_2)
+                    w_max_bound = self.fault._total_width/2 - W_2
+                            
+            elif rupture_interseismic:
+                W_2 = W[j]/2
+                
+                if (above) & (W_2 > aw) & (W_2 > bw):
+                    w_min_bound = -(self.fault._total_width/2 - (W_2-aw))
+                    w_max_bound = self.fault._total_width/2 - (W_2-bw)
+                elif (above) & (W_2 > aw) & (W_2 <= bw):
+                    w_min_bound = -(self.fault._total_width/2 - (W_2-aw))
+                    w_max_bound = self.fault._total_width/2
+                elif (above) & (W_2 <= aw) & (W_2 <= bw):
+                    w_min_bound = -(self.fault._total_width/2 - W_2)
+                    w_max_bound = self.fault._total_width/2 
+                elif (not(above)) & (W_2 > bw):
+                    w_min_bound = -self.fault._total_width/2
+                    w_max_bound = self.fault._total_width/2 - (W_2-bw)
+                elif (not(above)) & (W_2 <= bw):
+                    w_min_bound = -self.fault._total_width/2
+                    w_max_bound = self.fault._total_width/2
+
+            l_min_bound = L[j]/2
+            l_max_bound = self.fault._total_length - L[j]/2
+
+            # Build index for portion of fault where rupture can occur
+            RUP_IDX = (FZT >= w_min_bound) & (FZT <= w_max_bound) & (self.fault._FY >= l_min_bound) & (self.fault._FY <= l_max_bound)
+
+            # Build inverse normalized max displacement map
+            DISP_I = np.max(DISP) - DISP 
+
+            # Build a probability map
+            P = (DISP_I[RUP_IDX] + 0.001) / (np.sum(DISP_I[RUP_IDX].ravel()+0.001))
+            p = P.ravel()
+
+            # Randomly sample index position and convert to length and width position
+            ceix = rng.choice(IX[RUP_IDX].ravel(),p=p,size=1)[0]
+            pos_on_fault = np.argwhere(IX.ravel()==ceix)[0][0]
+            wc[j] = FZT.ravel()[pos_on_fault]
+            lc[j] = self.fault._FY.ravel()[pos_on_fault]
+
+            ### OLD METHOD
+            # # Set index for position in fault width direction to avoid rupture extending beyond edge of fault
+            # w_idx = (w_vec  >= w_min_bound) & (w_vec <= w_max_bound)
+            # # Set index for position in fault length direction to avoid rupture extending beyond edge of fault
+            # l_idx = (l_vec >= L[j]/2) & (l_vec <= self.fault._total_length - L[j]/2)
+
+            # # Calculate inverted max displacement
+            # # axis 0 = length
+            # # axis 1 = width
+            # max_disp_l = np.max(DISP,axis=0)
+            # max_disp_w = np.max(DISP,axis=1)
+            # max_disp_l_i = max_disp_l.max() - max_disp_l 
+            # max_disp_w_i = max_disp_w.max() - max_disp_w
+
+            # # Convert maximum inverted displacement into probabilities over range to be sampled
+            # # Add a small amount to the max displacement to avoid divide by zeros errors
+            # p_l = (max_disp_l_i[l_idx]+0.001)/(np.sum(max_disp_l_i[l_idx]+0.001))
+            # p_w = (max_disp_w_i[w_idx]+0.001)/(np.sum(max_disp_w_i[w_idx]+0.001))
+                        
+            # # Randomly sample for center of ruptures using a weighted scheme
+            # lc[j] = rng.choice(l_vec[l_idx],p=p_l,size=1)[0]
+            # wc[j] = rng.choice(w_vec[w_idx],p=p_w,size=1)[0]
+
+            # Update displacement
+            IDX = (self.fault._FY >= lc[j]-L[j]/2) & (self.fault._FY <= lc[j]+L[j]/2) & (FZT >= wc[j] - W[j]/2) & (FZT <= wc[j] + W[j]/2)
+            DISP[IDX] += D[j]
+            max_disp[j] = np.max(DISP.ravel())
+
+        # Convert to vertical extents of ruptures in fault centered coordinates
+        wt = wc - W/2
+        wb = wc + W/2
+        # Convert to z coordinates
+        zt = wt + (self.fault._fz[0,cix] + self.fault._total_width/2)
+        zc = wc + (self.fault._fz[0,cix] + self.fault._total_width/2)
+        zb = wb + (self.fault._fz[0,cix] + self.fault._total_width/2)        
+
+        # Project ruptures onto fault
+        event_id0,panel_ix0,strike0,L0,lc0,ll0,lr0=self._project_length_onto_panels(event_id,L,lc,verbose) 
+        
+        # Propagate lengths based on event IDs
+        c0z = zc[event_id0]
+        W0 = W[event_id0]
+        zt0 = zt[event_id0]
+        zb0 = zb[event_id0]
+        D0 = D[event_id0]
+        
+        
+        # Update any magnitudes based on based on updated moments
+        Mw=_eq_moment_to_magnitude(M0)
+        
+        # Convert length positions to x-y
+        ll0_x,ll0_y = self.fault._length_to_xy(ll0)
+        lr0_x,lr0_y = self.fault._length_to_xy(lr0)
+        c0x,c0y = self.fault._length_to_xy(lc0)
+        cx,cy = self.fault._length_to_xy(lc)
+        
+        # Generate array of boundaries
+        l=len(c0x)
+        bound0x = np.concat((ll0_x.reshape(l,1),lr0_x.reshape(l,1),lr0_x.reshape(l,1),ll0_x.reshape(l,1),ll0_x.reshape(l,1)),axis=1)
+        bound0y = np.concat((ll0_y.reshape(l,1),lr0_y.reshape(l,1),lr0_y.reshape(l,1),ll0_y.reshape(l,1),ll0_y.reshape(l,1)),axis=1)
+        bound0z = np.concat((zt0.reshape(l,1),zt0.reshape(l,1),zb0.reshape(l,1),zb0.reshape(l,1),zt0.reshape(l,1)),axis=1)
+        bound0l = np.concat((ll0.reshape(l,1),lr0.reshape(l,1),lr0.reshape(l,1),ll0.reshape(l,1),ll0.reshape(l,1)),axis=1)
+        
+        # Parse outputs into dictionaries, one which records whole rupture details and the other that 
+        # records sub rupture details
+        Events = {'Event_ID':event_id,
+                  'Length':L,
+                  'Width':W,
+                  'Area':A,
+                  'Displacement':D,
+                  'Moment':M0,
+                  'Magnitude':Mw,
+                  'Center_X':cx,
+                  'Center_Y':cy
+                  }
+        
+        SubEvents ={'Event_ID':event_id0,
+                     'Length':L0,
+                     'Width':W0,
+                     'Displacement':D0,
+                     'Panel_IX':panel_ix0,
+                     'Strike':strike0,
+                     'Center_X':c0x,
+                     'Center_Y':c0y,
+                     'Center_Z':c0z,
+                     'Center_L':lc0,
+                     'Bound_X':bound0x,
+                     'Bound_Y':bound0y,
+                     'Bound_Z':bound0z,
+                     'Bound_L':bound0l}
+
+        return Events,SubEvents
+
     def _ruptures_on_vert_fault_af(self,L,W,A,D,M0,Mw,Mw_min,verbose,seed=1,stay_on_fault=True,
                                 rupture_interseismic=False,is_fixed_max=False,
                                 center_loc='Uniform',t_offset=None,rad=None,
@@ -2155,6 +2972,10 @@ class EarthquakeSequence:
         if np.any(np.array(self.fault._panel_types)=='A'):
             above = True
             aix = [idx for idx, value in enumerate(self.fault._panel_types[0]) if value =='A'][0]
+            aw = self.fault._fz[0,cix] - self.fault._fz[0,aix] # Width of above seismogenic zone
+        elif np.any(np.array(self.fault._panel_types)=='AI'):
+            above = True
+            aix = [idx for idx, value in enumerate(self.fault._panel_types[0]) if value =='AI'][0]
             aw = self.fault._fz[0,cix] - self.fault._fz[0,aix] # Width of above seismogenic zone
         else:
             above = False
@@ -2532,7 +3353,8 @@ class EarthquakeSequence:
             too_long = L > self.fault._length[0]
             if np.any(too_long):
                 L[too_long]=self.fault._length[0]
-                _,W[too_long],A[too_long],D[too_long],M0[too_long] = _leonard14_scaling(self.fault._fault_type,L=L[too_long]) 
+                # _,W[too_long],A[too_long],D[too_long],M0[too_long] = _leonard14_scaling(self._fault_type,L=L[too_long]) 
+                _,W[too_long],A[too_long],D[too_long],M0[too_long] = self._calc_rupture_scaling(L=L[too_long]) 
                 lc[too_long]=0
                 ll[too_long]=-self.fault._length[0]/2
                 lr[too_long]=self.fault._length[0]/2
@@ -2586,6 +3408,30 @@ class EarthquakeSequence:
             if np.any(np.array(self.fault._panel_types)=='A'):
                 # Index of panels that are above coseismic
                 ab_panels_ix = np.argwhere(np.array(self.fault._panel_types)=='A').ravel() 
+                # Range of x nodes on fault above coseismic
+                ab_x_nodes=self.fault._fx[ab_panels_ix[0]:ab_panels_ix[-1]+2]
+                # Dip of above panels included
+                ab_dips = self.fault._dip[ab_panels_ix]
+                dx = 0.1
+                x_vec_ab = np.arange(ab_x_nodes[0],ab_x_nodes[-1]+dx,dx)
+                w_inc_ab = np.zeros(x_vec_ab.shape)
+                for i in range(len(ab_dips)):
+                    idx = (x_vec_ab >= ab_x_nodes[i]) & (x_vec_ab < ab_x_nodes[i+1])
+                    w_inc_ab[idx] = dx/np.cos(np.radians(ab_dips[i]))
+                    
+                w_ab_bot_up = np.flip(np.cumsum(np.flip(w_inc_ab)))
+                w_ab_top_down = np.cumsum(w_inc_ab)
+                if meanW_2 < np.max(w_ab_bot_up):
+                    # w_ab_top_ix = np.argmin(np.abs(w_ab_bot_up-meanW_2))
+                    w_ab_top_ix = np.argmin(np.abs(w_ab_top_down-meanW_2))
+                    min_val = np.min([x_vec_ab[w_ab_top_ix],x_vec[w_top_ix],x_vec[w_bot_ix]])
+                else:
+                    meanW_2_rem = meanW_2 - np.max(w_ab_top_down)
+                    w_rem_top_ix = np.argmin(np.abs(w_top_down-meanW_2_rem))
+                    min_val = np.min([x_vec[w_rem_top_ix],x_vec[w_top_ix],x_vec[w_bot_ix]])
+            elif np.any(np.array(self.fault._panel_types)=='AI'):
+                # Index of panels that are above coseismic
+                ab_panels_ix = np.argwhere(np.array(self.fault._panel_types)=='AI').ravel() 
                 # Range of x nodes on fault above coseismic
                 ab_x_nodes=self.fault._fx[ab_panels_ix[0]:ab_panels_ix[-1]+2]
                 # Dip of above panels included
@@ -2667,6 +3513,29 @@ class EarthquakeSequence:
                             w_rem_top_ix = np.argmin(np.abs(w_top_down-meanW_2_rem))
                             min_val = np.min([x_vec[w_rem_top_ix],x_vec[w_top_ix],x_vec[w_bot_ix]])
                             wc[widx] = rng.uniform(low=min_val,high=x_vec[w_bot_ix],size=n)
+                    elif np.any(np.array(self.fault._panel_types)=='AI'):
+                        # Index of panels that are above coseismic
+                        ab_panels_ix = np.argwhere(np.array(self.fault._panel_types)=='AI').ravel() 
+                        # Range of x nodes on fault above coseismic
+                        ab_x_nodes=self.fault._fx[ab_panels_ix[0]:ab_panels_ix[-1]+2]
+                        # Dip of above panels included
+                        ab_dips = self.fault._dip[ab_panels_ix]
+                        dx = 0.1
+                        x_vec_ab = np.arange(ab_x_nodes[0],ab_x_nodes[-1]+dx,dx)
+                        w_inc_ab = np.zeros(x_vec_ab.shape)
+                        for i in range(len(ab_dips)):
+                            idx = (x_vec_ab >= ab_x_nodes[i]) & (x_vec_ab < ab_x_nodes[i+1])
+                            w_inc_ab[idx] = dx/np.cos(np.radians(ab_dips[i]))
+                            
+                        w_ab_top_down = np.cumsum(w_inc_ab)
+                        w_ab_top_ix = np.argmin(np.abs(w_ab_top_down-meanW_2))
+                        if meanW_2 <  np.max(w_ab_top_down):
+                            wc[widx] = rng.uniform(low=x_vec_ab[w_ab_top_ix],high=x_vec[w_bot_ix],size=n)
+                        else:
+                            meanW_2_rem = meanW_2 - np.max(w_ab_top_down)
+                            w_rem_top_ix = np.argmin(np.abs(w_top_down-meanW_2_rem))
+                            min_val = np.min([x_vec[w_rem_top_ix],x_vec[w_top_ix],x_vec[w_bot_ix]])
+                            wc[widx] = rng.uniform(low=min_val,high=x_vec[w_bot_ix],size=n)
                     else:
                         wc[widx] = rng.uniform(low=x_vec[w_top_ix],high=x_vec[w_bot_ix],size=n)
         
@@ -2720,6 +3589,29 @@ class EarthquakeSequence:
                             w_rem_top_ix = np.argmin(np.abs(w_top_down-meanW_2_rem))
                             min_val = np.min([x_vec[w_rem_top_ix],x_vec[w_top_ix]])
                             wc[widx] = rng.uniform(low=min_val,high=co_x_nodes[-1],size=n)
+                    elif np.any(np.array(self.fault._panel_types)=='AI'):
+                        # Index of panels that are above coseismic
+                        ab_panels_ix = np.argwhere(np.array(self.fault._panel_types)=='AI').ravel() 
+                        # Range of x nodes on fault above coseismic
+                        ab_x_nodes=self.fault._fx[ab_panels_ix[0]:ab_panels_ix[-1]+2]
+                        # Dip of above panels included
+                        ab_dips = self.fault._dip[ab_panels_ix]
+                        dx = 0.1
+                        x_vec_ab = np.arange(ab_x_nodes[0],ab_x_nodes[-1]+dx,dx)
+                        w_inc_ab = np.zeros(x_vec_ab.shape)
+                        for i in range(len(ab_dips)):
+                            idx = (x_vec_ab >= ab_x_nodes[i]) & (x_vec_ab < ab_x_nodes[i+1])
+                            w_inc_ab[idx] = dx/np.cos(np.radians(ab_dips[i]))
+                            
+                        w_ab_top_down = np.cumsum(w_inc_ab)
+                        w_ab_top_ix = np.argmin(np.abs(w_ab_top_down-meanW_2))
+                        if meanW_2 <  np.max(w_ab_top_down):
+                            wc[widx] = rng.uniform(low=x_vec_ab[w_ab_top_ix],high=co_x_nodes[-1],size=n)
+                        else:
+                            meanW_2_rem = meanW_2 - np.max(w_ab_top_down)
+                            w_rem_top_ix = np.argmin(np.abs(w_top_down-meanW_2_rem))
+                            min_val = np.min([x_vec[w_rem_top_ix],x_vec[w_top_ix]])
+                            wc[widx] = rng.uniform(low=min_val,high=co_x_nodes[-1],size=n)
                     else:
                         wc[widx] = rng.uniform(low=x_vec[w_top_ix],high=co_x_nodes[-1],size=n)
 
@@ -2740,13 +3632,14 @@ class EarthquakeSequence:
             W0[too_high] = (bottom_z[too_high]-0.1)/np.sin(np.radians(dip0[too_high]))
             wt0[too_high] = -W0[too_high]*np.cos(np.radians(dip0[too_high]))
             wc0[too_high] = wt0[too_high]/2
-            if (self.fault._fault_type=='Interplate_DS') | (self.fault._fault_type=='SCR_DS'):
+            if (self._fault_type=='Interplate_DS') | (self._fault_type=='SCR_DS') | (self._fault_type=='Reverse') | (self._fault_type=='Normal') | (self._fault_type=='Strike_Slip'):
                 # Updated total widths for each event
                 W=np.bincount(event_id0,W0)
                 # Update lengths and other values
                 events_too_high = event_id0[too_high]
                 event_idx = np.isin(event_id,events_too_high)
-                L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = _leonard14_scaling(self.fault._fault_type,W=W[event_idx])
+                # L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = _leonard14_scaling(self._fault_type,W=W[event_idx])
+                L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = self._calc_rupture_scaling(W=W[event_idx])
                 # Update half lengths of rupture
                 ll = lc - L/2
                 lr = lc + L/2
@@ -2766,12 +3659,13 @@ class EarthquakeSequence:
                 wc0 = wc0[~off_fault]
                 wt0 = wt0[~off_fault]
                 wb0 = wb0[~off_fault]
-                if (self.fault._fault_type=='Interplate_DS') | (self.fault._fault_type=='SCR_DS'):
+                if (self._fault_type=='Interplate_DS') | (self._fault_type=='SCR_DS') | (self._fault_type=='Reverse') | (self._fault_type=='Normal') | (self._fault_type=='Strike_Slip'):
                     # Updated total widths for each event
                     W=np.bincount(event_id0,W0)
                     # Update lengths and other values
                     event_idx = np.isin(event_id,events_that_include_off_fault)                    
-                    L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = _leonard14_scaling(self.fault._fault_type,W=W[event_idx])
+                    # L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = _leonard14_scaling(self._fault_type,W=W[event_idx])
+                    L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = self._calc_rupture_scaling(W=W[event_idx])
                     # Update half lengths of rupture
                     ll = lc - L/2
                     lr = lc + L/2
@@ -2806,12 +3700,13 @@ class EarthquakeSequence:
                 wc0 = wc0[~interseismic]
                 wt0 = wt0[~interseismic]
                 wb0 = wb0[~interseismic]
-                if (self.fault._fault_type=='Interplate_DS') | (self.fault._fault_type=='SCR_DS'):
+                if (self._fault_type=='Interplate_DS') | (self._fault_type=='SCR_DS') | (self._fault_type=='Reverse') | (self._fault_type=='Normal') | (self._fault_type=='Strike_Slip'):
                     # Updated total widths for each event
                     W=np.bincount(event_id0,W0)
                     # Update lengths and other values
                     event_idx = np.isin(event_id,events_that_rupture_interseismic)                    
-                    L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = _leonard14_scaling(self.fault._fault_type,W=W[event_idx])
+                    # L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = _leonard14_scaling(self._fault_type,W=W[event_idx])
+                    L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = self._calc_rupture_scaling(W=W[event_idx])
                     # Update half lengths of rupture
                     ll = lc - L/2
                     lr = lc + L/2
@@ -2876,6 +3771,497 @@ class EarthquakeSequence:
                      'Bound_Y':bound0y}
     
         return Events,SubEvents
+
+    def _ruptures_on_fault_disp_weighted(self,L,W,A,D,M0,Mw,verbose,seed=1,rupture_interseismic=False):
+        """
+        Randomly places ruptures of given size on fault plane using a weighted
+        random placement that explicitly tracks displacement on the coseismic
+        portion of the fault plane and uses a scaled inverse of total displacement
+        as a weighting scheme. 
+
+        Parameters
+        ----------
+        L : array of floats
+            Total length of ruptures.
+        W : array of floats
+            Total width of ruptures.
+        A : array of floats
+            Total area of ruptures.
+        D : array of floats
+            Displacements of ruptures.
+        M0 : array of floats
+            Scalar seismic moment of ruptures.
+        Mw : array of floats
+            Moment magnitude of ruptures.
+        verbose : boolean
+            Flag to turn on reporting of status to terminal.
+        seed : int, optional
+            Seed for random number generation, for reproducibility. The default is 1.
+        rupture_interseismic : boolean, optional
+            Flag to allow ruptures to extend into interseismic fault panels.
+            The default is False.
+
+        Returns
+        -------
+        Events : dict
+            Catalog of events.
+        SubEvents : dict
+            Catalog of subevents.
+
+        """
+        # Routine for randomly placing ruptures, defined by their length (L - along strike) 
+        # and width (W - down dip) on a fault, returns list of centroids for each rupture.
+        # If rupture centroid implies that rupture spans a bend in the fault, then this
+        # code will partition the rupture onto the respective panels. Implicitly assumes
+        # that the center of ruptures (crude approximations of earthquake hypocenters) 
+        # are uniformly distributed in both strike and dip distance within the coseismic
+        # portion of the fault.
+        #
+        # Output will be a list of arrays, one array for each rupture. The first entry
+        # in the array is the number of panels spanned by the rupture, followed by the x,y 
+        # cooridnate of the centroid of the i-th part of the rupture, the dip of the i-th part of the rupture,
+        # the length of the i-th part of the rupture, and the width of the i-th part of the rupture. 
+        # If the rupture only spans one panel, then their will be 6 entries in the array and 
+        # the length and width will be the same as the input for that rupture.
+        #
+        # The option "stay_on_fault", if set to true, will force the entire dimensions of ruptures
+        # to be within the confines of the fault. Reductions in length required to stay on the fault
+        # will trigger reduction of total rupture size and all associated quantities (W, A, D, M0) based
+        # on Leonard, 2014 scaling. Reductions in width required to stay on fault will only trigger reductions
+        # in other quantities if the rupture is dip-slip as re-scaling for strike-slip ruptures based on width
+        # is undefined for portions of parameters space
+        #
+        # The option "rupture_interseismic", if set to true, will allow ruptures to include portions of
+        # the fault that slip interseismically, but the center of the rupture will always be within
+        # the coseismic zone. If set to False, will restrict ruptures from including any interseismic slipping areas.
+        #
+        # If "stay_on_fault" is True and "rupture_interseismic" is False, this will increase processing time.
+        
+            
+        # Generate a fault centered coordinate system for randomly selecting centroids.
+        # Origin of "length" coordinate is along the centerline of the fault and is bounded
+        # on the fault between +fault length / 2 and - fault length/2. Origin of width
+        # Coordinate is at the tip of the fault.  Coordinate stystem is defined on 
+        # a horiztonal 0 surface with fault geometry projected onto it.
+        
+        # Random uniform sampling of center locations occuring within bounded sections 
+        # to generate an initial pass of fault center locations, starting with length
+        num_events = L.shape[0]
+        event_id = np.arange(0,num_events,1)
+        rng = np.random.default_rng(seed=seed)
+
+        # Generate empty array of rupture centers
+        lc = np.zeros(L.shape[0])
+        wc = np.zeros(L.shape[0])
+
+        # Generate array to store maximum displacement as events are placed
+        max_disp=np.zeros(L.shape[0])
+
+        # Set up an empty array to track total displacement
+        # This array is the same dimensions as the self.fault._FX, self._fault._FY, and self.fault._FZ
+        # arrays, i.e., it includes interseismic areas, but when tracking displacement it will not
+        # include interseismic displacements in the tracking. This means that when "rutpure_interseismic"
+        # is set to True, that portions of ruputures that extend into the lower interseismic zone will
+        # not bias the displacement weighting.
+        DISP = np.zeros(self.fault._FX.shape)
+        # w_vec = self.fault._FX[0,:] 
+        # l_vec = self.fault._FY[:,0] 
+
+        # Set up index array
+        IX = np.arange(0,len(DISP.ravel()),1).astype(int).reshape(DISP.shape)
+
+        # First check if any rupture lengths exceed the length of the fault
+        # Set any ruptures that do to the full length of the fault, recalculate the
+        # other rupture parameters accordingly 
+        too_long = L > self.fault._length[0]
+        if np.any(too_long):
+            L[too_long]=self.fault._length[0]
+            # _,W[too_long],A[too_long],D[too_long],M0[too_long] = _leonard14_scaling(self._fault_type,L=L[too_long]) 
+            _,W[too_long],A[too_long],D[too_long],M0[too_long] = self._calc_rupture_scaling(L=L[too_long]) 
+
+        # Begin looping through individual ruptures
+        for j in range(num_events):
+
+            l_min_bound = -self.fault._length[0]/2 + L[j]/2
+            l_max_bound = self.fault._length[0]/2 - L[j]/2
+
+            ### OLD METHOD
+            # Set index for position in fault length direction to avoid rupture extending beyond edge of fault
+            # l_idx = (l_vec >= (-self.fault._length[0]/2 + L[j]/2)) & (l_vec <= self.fault._length[0]/2 - L[j]/2)
+
+            # Begin procedure to find appropriate index to keep rupture on fault in width direction
+            if not(rupture_interseismic):
+                W_2 = W[j]/2
+                # Index of panels that are coseismic
+                co_panels_ix = np.argwhere(np.array(self.fault._panel_types)=='C').ravel() 
+                # Range of x nodes on fault
+                co_x_nodes=self.fault._fx[co_panels_ix[0]:co_panels_ix[-1]+2]
+                # Dip of panels included
+                co_dips = self.fault._dip[co_panels_ix]
+                # Generate list of width increments along fault, sampled on a dense net of x
+                dx = 0.1
+                x_vec = np.arange(co_x_nodes[0],co_x_nodes[-1]+dx,dx)
+                w_inc = np.zeros(x_vec.shape)
+                for i in range(len(co_dips)):
+                    idx = (x_vec >= co_x_nodes[i]) & (x_vec < co_x_nodes[i+1])
+                    w_inc[idx] = dx/np.cos(np.radians(co_dips[i]))
+                w_top_down = np.cumsum(w_inc)
+                w_bot_up = np.flip(np.cumsum(np.flip(w_inc)))
+                w_top_ix = np.argmin(np.abs(w_top_down-W_2))
+                w_bot_ix = np.argmin(np.abs(w_bot_up-W_2))
+
+                if np.any(np.array(self.fault._panel_types)=='A'):
+                    # Index of panels that are above coseismic
+                    ab_panels_ix = np.argwhere(np.array(self.fault._panel_types)=='A').ravel() 
+                    # Range of x nodes on fault above coseismic
+                    ab_x_nodes=self.fault._fx[ab_panels_ix[0]:ab_panels_ix[-1]+2]
+                    # Dip of above panels included
+                    ab_dips = self.fault._dip[ab_panels_ix]
+                    dx = 0.1
+                    x_vec_ab = np.arange(ab_x_nodes[0],ab_x_nodes[-1]+dx,dx)
+                    w_inc_ab = np.zeros(x_vec_ab.shape)
+                    for i in range(len(ab_dips)):
+                        idx = (x_vec_ab >= ab_x_nodes[i]) & (x_vec_ab < ab_x_nodes[i+1])
+                        w_inc_ab[idx] = dx/np.cos(np.radians(ab_dips[i]))
+                        
+                    w_ab_top_down = np.cumsum(w_inc_ab)
+                    w_ab_top_ix = np.argmin(np.abs(w_ab_top_down-W_2))
+                    if W_2 <  np.max(w_ab_top_down):
+                        w_min_bound = x_vec_ab[w_ab_top_ix]
+                        w_max_bound = x_vec[w_bot_ix]
+                    else:
+                        W_2_rem = W_2 - np.max(w_ab_top_down)
+                        w_rem_top_ix = np.argmin(np.abs(w_top_down-W_2_rem))
+                        w_min_bound = np.min([x_vec[w_rem_top_ix],x_vec[w_top_ix],x_vec[w_bot_ix]])
+                        w_max_bound = x_vec[w_bot_ix]
+                elif np.any(np.array(self.fault._panel_types)=='AI'):
+                    # Index of panels that are above coseismic
+                    ab_panels_ix = np.argwhere(np.array(self.fault._panel_types)=='AI').ravel() 
+                    # Range of x nodes on fault above coseismic
+                    ab_x_nodes=self.fault._fx[ab_panels_ix[0]:ab_panels_ix[-1]+2]
+                    # Dip of above panels included
+                    ab_dips = self.fault._dip[ab_panels_ix]
+                    dx = 0.1
+                    x_vec_ab = np.arange(ab_x_nodes[0],ab_x_nodes[-1]+dx,dx)
+                    w_inc_ab = np.zeros(x_vec_ab.shape)
+                    for i in range(len(ab_dips)):
+                        idx = (x_vec_ab >= ab_x_nodes[i]) & (x_vec_ab < ab_x_nodes[i+1])
+                        w_inc_ab[idx] = dx/np.cos(np.radians(ab_dips[i]))
+                        
+                    w_ab_top_down = np.cumsum(w_inc_ab)
+                    w_ab_top_ix = np.argmin(np.abs(w_ab_top_down-W_2))
+                    if W_2 <  np.max(w_ab_top_down):
+                        w_min_bound = x_vec_ab[w_ab_top_ix]
+                        w_max_bound = x_vec[w_bot_ix]
+                    else:
+                        W_2_rem = W_2 - np.max(w_ab_top_down)
+                        w_rem_top_ix = np.argmin(np.abs(w_top_down-W_2_rem))
+                        w_min_bound = np.min([x_vec[w_rem_top_ix],x_vec[w_top_ix],x_vec[w_bot_ix]])
+                        w_max_bound = x_vec[w_bot_ix]
+                else:
+                    w_min_bound = x_vec[w_top_ix]
+                    w_max_bound = x_vec[w_bot_ix]
+            elif rupture_interseismic:
+                W_2 = W[j]/2
+                # Index of panels that are coseismic
+                co_panels_ix = np.argwhere(np.array(self.fault._panel_types)=='C').ravel() 
+                # Range of x nodes on fault
+                co_x_nodes=self.fault._fx[co_panels_ix[0]:co_panels_ix[-1]+2]
+                # Dip of panels included
+                co_dips = self.fault._dip[co_panels_ix]
+                # Generate list of width increments along fault, sampled on a dense net of x
+                dx = 0.1
+                x_vec = np.arange(co_x_nodes[0],co_x_nodes[-1]+dx,dx)
+                w_inc = np.zeros(x_vec.shape)
+                for i in range(len(co_dips)):
+                    idx = (x_vec >= co_x_nodes[i]) & (x_vec < co_x_nodes[i+1])
+                    w_inc[idx] = dx/np.cos(np.radians(co_dips[i]))
+                w_top_down = np.cumsum(w_inc)
+                w_top_ix = np.argmin(np.abs(w_top_down-W_2))
+
+                if np.any(np.array(self.fault._panel_types)=='A'):
+                    # Index of panels that are above coseismic
+                    ab_panels_ix = np.argwhere(np.array(self.fault._panel_types)=='A').ravel() 
+                    # Range of x nodes on fault above coseismic
+                    ab_x_nodes=self.fault._fx[ab_panels_ix[0]:ab_panels_ix[-1]+2]
+                    # Dip of above panels included
+                    ab_dips = self.fault._dip[ab_panels_ix]
+                    dx = 0.1
+                    x_vec_ab = np.arange(ab_x_nodes[0],ab_x_nodes[-1]+dx,dx)
+                    w_inc_ab = np.zeros(x_vec_ab.shape)
+                    for i in range(len(ab_dips)):
+                        idx = (x_vec_ab >= ab_x_nodes[i]) & (x_vec_ab < ab_x_nodes[i+1])
+                        w_inc_ab[idx] = dx/np.cos(np.radians(ab_dips[i]))
+                        
+                    w_ab_top_down = np.cumsum(w_inc_ab)
+                    w_ab_top_ix = np.argmin(np.abs(w_ab_top_down-W_2))
+                    if W_2 <  np.max(w_ab_top_down):
+                        w_min_bound = x_vec_ab[w_ab_top_ix]
+                        w_max_bound = co_x_nodes[-1]
+                    else:
+                        W_2_rem = W_2 - np.max(w_ab_top_down)
+                        w_rem_top_ix = np.argmin(np.abs(w_top_down-W_2_rem))
+                        w_min_bound = np.min([x_vec[w_rem_top_ix],x_vec[w_top_ix]])
+                        w_max_bound = co_x_nodes[-1]
+                elif np.any(np.array(self.fault._panel_types)=='AI'):
+                    # Index of panels that are above coseismic
+                    ab_panels_ix = np.argwhere(np.array(self.fault._panel_types)=='AI').ravel() 
+                    # Range of x nodes on fault above coseismic
+                    ab_x_nodes=self.fault._fx[ab_panels_ix[0]:ab_panels_ix[-1]+2]
+                    # Dip of above panels included
+                    ab_dips = self.fault._dip[ab_panels_ix]
+                    dx = 0.1
+                    x_vec_ab = np.arange(ab_x_nodes[0],ab_x_nodes[-1]+dx,dx)
+                    w_inc_ab = np.zeros(x_vec_ab.shape)
+                    for i in range(len(ab_dips)):
+                        idx = (x_vec_ab >= ab_x_nodes[i]) & (x_vec_ab < ab_x_nodes[i+1])
+                        w_inc_ab[idx] = dx/np.cos(np.radians(ab_dips[i]))
+                        
+                    w_ab_top_down = np.cumsum(w_inc_ab)
+                    w_ab_top_ix = np.argmin(np.abs(w_ab_top_down-W_2))
+                    if W_2 <  np.max(w_ab_top_down):
+                        w_min_bound = x_vec_ab[w_ab_top_ix]
+                        w_max_bound = co_x_nodes[-1]
+                    else:
+                        W_2_rem = W_2 - np.max(w_ab_top_down)
+                        w_rem_top_ix = np.argmin(np.abs(w_top_down-W_2_rem))
+                        w_min_bound = np.min([x_vec[w_rem_top_ix],x_vec[w_top_ix]])
+                        w_max_bound = co_x_nodes[-1]
+                else:
+                    w_min_bound = x_vec[w_top_ix]
+                    w_max_bound = co_x_nodes[-1]
+
+            # Build index for portion of fault where rupture can occur
+            RUP_IDX = (self.fault._FX >= w_min_bound) & (self.fault._FX <= w_max_bound) & (self.fault._FY >= l_min_bound) & (self.fault._FY <= l_max_bound)
+
+            # Build inverse normalized max displacement map
+            DISP_I = np.max(DISP) - DISP 
+
+            # Build a probability map
+            P = (DISP_I[RUP_IDX] + 0.001) / (np.sum(DISP_I[RUP_IDX].ravel()+0.001))
+            p = P.ravel()
+
+            # Randomly sample index position and convert to length and width position
+            cix = rng.choice(IX[RUP_IDX].ravel(),p=p,size=1)[0]
+            pos_on_fault = np.argwhere(IX.ravel()==cix)[0][0]
+            wc[j] = self.fault._FX.ravel()[pos_on_fault]
+            lc[j] = self.fault._FY.ravel()[pos_on_fault]
+
+            ### OLD METHOD
+            # This approach distributed ruptures, but in more of an "X" shaped pattern, the new implemented approach
+            # does a much better job of fully distributing ruptures across the fault surface
+            #
+            #
+            # # Set index for position in fault width direction to avoid rupture extending beyond edge of fault
+            # w_idx = (w_vec >= w_min_bound) & (w_vec <= w_max_bound)
+
+            # # Calculate inverted max displacement
+            # # axis 0 = width
+            # # axis 1 = length
+            # max_disp_l = np.max(DISP,axis=1)
+            # max_disp_w = np.max(DISP,axis=0)
+            # max_disp_l_i = max_disp_l.max() - max_disp_l 
+            # max_disp_w_i = max_disp_w.max() - max_disp_w
+
+            # # Convert maximum inverted displacement into probabilities over range to be sampled
+            # # Add a small amount to the max displacement to avoid divide by zeros errors
+            # p_l = (max_disp_l_i[l_idx]+0.001)/(np.sum(max_disp_l_i[l_idx]+0.001))
+            # p_w = (max_disp_w_i[w_idx]+0.001)/(np.sum(max_disp_w_i[w_idx]+0.001))
+
+            # # # Calculate inverted mean displacement
+            # # mean_disp_l = np.mean(DISP,axis=1)
+            # # mean_disp_w = np.mean(DISP,axis=0)
+            # # mean_disp_l_i = mean_disp_l.max() - mean_disp_l 
+            # # mean_disp_w_i = mean_disp_w.max() - mean_disp_w
+
+            # # # Convert mean inverted displacement into probabilities over range to be sampled
+            # # # Add a small amount to the mean displacement to avoid divide by zeros errors
+            # # p_l = (mean_disp_l_i[l_idx]+0.001)/(np.sum(mean_disp_l_i[l_idx]+0.001))
+            # # p_w = (mean_disp_w_i[w_idx]+0.001)/(np.sum(mean_disp_w_i[w_idx]+0.001))
+
+            # # Max seems to work slightly better than mean based on limited testing
+
+            # # Randomly sample for center of ruptures using a weighted scheme
+            # lc[j] = rng.choice(l_vec[l_idx],p=p_l,size=1)[0]
+            # wc[j] = rng.choice(w_vec[w_idx],p=p_w,size=1)[0]
+
+            # Update displacement
+            IDX = (self.fault._FY >= lc[j]-L[j]/2) & (self.fault._FY <= lc[j]+L[j]/2) & (self.fault._FX >= wc[j] - W[j]/2) & (self.fault._FX <= wc[j] + W[j]/2)
+            DISP[IDX] += D[j]
+            max_disp[j] = np.max(DISP.ravel())
+
+        # Project ruptures onto fault
+        event_id0,panel_ix0,dip0,W0,wc0,wt0,wb0=self._project_width_onto_panels(event_id,W,wc,verbose)
+
+        # Establish rupture length bounds
+        ll = lc - L/2
+        lr = lc + L/2
+
+        # Next check left edge and shift if needed
+        l_offset = np.abs(ll) - self.fault._length[0]/2
+        wide_left = ll < -self.fault._length[0]/2
+        ll[wide_left] = ll[wide_left] + l_offset[wide_left]
+        lr[wide_left] = lr[wide_left] + l_offset[wide_left]
+        lc[wide_left] = lc[wide_left] + l_offset[wide_left]
+        # Do the same for the right edge
+        r_offset = self.fault._length[0]/2 - lr
+        wide_right = lr > self.fault._length[0]/2
+        ll[wide_right] = ll[wide_right] + r_offset[wide_right]
+        lr[wide_right] = lr[wide_right] + r_offset[wide_right]
+        lc[wide_right] = lc[wide_right] + r_offset[wide_right]
+
+        # Check that any ruptures above fault plane do not go above the zero 
+        # surface as this will generate errors in the okada4py routines
+        # Update width accordingly and propagate to others
+        above_tip = panel_ix0 == -1
+        bottom_z = np.interp(wb0,self.fault._fx,self.fault._fz)
+        upper_z = bottom_z - W0*np.sin(np.radians(dip0))
+        too_high = (upper_z <= 0) & (above_tip)
+        if np.any(too_high):
+            # Reduce width for relevant panels
+            W0[too_high] = (bottom_z[too_high]-0.1)/np.sin(np.radians(dip0[too_high]))
+            wt0[too_high] = -W0[too_high]*np.cos(np.radians(dip0[too_high]))
+            wc0[too_high] = wt0[too_high]/2
+            if (self._fault_type=='Interplate_DS') | (self._fault_type=='SCR_DS') | (self._fault_type=='Reverse') | (self._fault_type=='Normal') | (self._fault_type=='Strike_Slip'):
+                # Updated total widths for each event
+                W=np.bincount(event_id0,W0)
+                # Update lengths and other values
+                events_too_high = event_id0[too_high]
+                event_idx = np.isin(event_id,events_too_high)
+                # L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = _leonard14_scaling(self._fault_type,W=W[event_idx])
+                L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = self._calc_rupture_scaling(W=W[event_idx])
+                # Update half lengths of rupture
+                ll = lc - L/2
+                lr = lc + L/2
+            else:
+                print('Warning: Re-scaling by width is not supported for strike-slip faults, some events in catalogue will have mis-matched dimensions')
+        
+        # Start checks for whether ruptures are restricted to the fault or whether they are allowed to include interseismic portions in ruptures
+        off_fault = (panel_ix0==-1) | (panel_ix0==self.fault._num_panels)
+        if np.any(off_fault):
+            events_that_include_off_fault = np.unique(event_id0[off_fault])
+            # Remove any portions of ruptures that are off_fault
+            event_id0 = event_id0[~off_fault]
+            panel_ix0 = panel_ix0[~off_fault]
+            dip0 = dip0[~off_fault]
+            W0 = W0[~off_fault]
+            wc0 = wc0[~off_fault]
+            wt0 = wt0[~off_fault]
+            wb0 = wb0[~off_fault]
+            if (self._fault_type=='Interplate_DS') | (self._fault_type=='SCR_DS') | (self._fault_type=='Reverse') | (self._fault_type=='Normal') | (self._fault_type=='Strike_Slip'):
+                # Updated total widths for each event
+                W=np.bincount(event_id0,W0)
+                # Update lengths and other values
+                event_idx = np.isin(event_id,events_that_include_off_fault)                    
+                # L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = _leonard14_scaling(self._fault_type,W=W[event_idx])
+                L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = self._calc_rupture_scaling(W=W[event_idx])
+                # Update half lengths of rupture
+                ll = lc - L/2
+                lr = lc + L/2
+            else:
+                print('Warning: Re-scaling by width is not supported for strike-slip faults, some events in catalogue will have mis-matched dimensions')
+            
+        # Start check for interseismic portions 
+        if not(rupture_interseismic):
+            panel_types_array=np.array(self.fault._panel_types)
+            interseismic = (panel_types_array[panel_ix0]=='I')
+            if np.any(interseismic):
+                # First remove any portions of rupture that extend beyond bottom of fault as these must include interseismic
+                # portion and these also need to be removed
+                off_fault = (panel_ix0==self.fault._num_panels)
+                if np.any(off_fault):
+                    # Remove any portions of ruptures that are off_fault
+                    event_id0 = event_id0[~off_fault]
+                    panel_ix0 = panel_ix0[~off_fault]
+                    dip0 = dip0[~off_fault]
+                    W0 = W0[~off_fault]
+                    wc0 = wc0[~off_fault]
+                    wt0 = wt0[~off_fault]
+                    wb0 = wb0[~off_fault] 
+                
+                # Now proceed with removing interseismic portions of ruptures
+                events_that_rupture_interseismic = np.unique(event_id0[interseismic])
+                # Remove the interseismic portions
+                event_id0 = event_id0[~interseismic]
+                panel_ix0 = panel_ix0[~interseismic]
+                dip0 = dip0[~interseismic]
+                W0 = W0[~interseismic]
+                wc0 = wc0[~interseismic]
+                wt0 = wt0[~interseismic]
+                wb0 = wb0[~interseismic]
+                if (self._fault_type=='Interplate_DS') | (self._fault_type=='SCR_DS') | (self._fault_type=='Reverse') | (self._fault_type=='Normal') | (self._fault_type=='Strike_Slip'):
+                    # Updated total widths for each event
+                    W=np.bincount(event_id0,W0)
+                    # Update lengths and other values
+                    event_idx = np.isin(event_id,events_that_rupture_interseismic)                    
+                    # L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = _leonard14_scaling(self._fault_type,W=W[event_idx])
+                    L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = self._calc_rupture_scaling(W=W[event_idx])
+                    # Update half lengths of rupture
+                    ll = lc - L/2
+                    lr = lc + L/2
+                else:
+                    print('Warning: Re-scaling by width is not supported for strike-slip faults, some events in catalogue will have mis-matched dimensions')                
+        
+        # Propagate lengths based on event IDs
+        lc0 = lc[event_id0]
+        L0 = L[event_id0]
+        ll0 = ll[event_id0]
+        lr0 = lr[event_id0]
+        D0 = D[event_id0]
+        
+        # Update any magnitudes based on based on updated moments
+        Mw=_eq_moment_to_magnitude(M0)
+        
+        # Transform into x-y coordinates
+        cx,cy = _rot_coord(wc,lc,self.fault._tip_location[0],self.fault._tip_location[1],self.fault._strike[0])
+        c0x,c0y = _rot_coord(wc0,lc0,self.fault._tip_location[0],self.fault._tip_location[1],self.fault._strike[0])
+        tr0x,tr0y = _rot_coord(wt0,lr0,self.fault._tip_location[0],self.fault._tip_location[1],self.fault._strike[0])
+        br0x,br0y = _rot_coord(wb0,lr0,self.fault._tip_location[0],self.fault._tip_location[1],self.fault._strike[0])
+        tl0x,tl0y = _rot_coord(wt0,ll0,self.fault._tip_location[0],self.fault._tip_location[1],self.fault._strike[0])
+        bl0x,bl0y = _rot_coord(wb0,ll0,self.fault._tip_location[0],self.fault._tip_location[1],self.fault._strike[0]) 
+        
+        # Generate array of boundaries
+        l=len(c0x)
+        bound0x = np.concat((tr0x.reshape(l,1),br0x.reshape(l,1),bl0x.reshape(l,1),tl0x.reshape(l,1),tr0x.reshape(l,1)),axis=1)
+        bound0y = np.concat((tr0y.reshape(l,1),br0y.reshape(l,1),bl0y.reshape(l,1),tl0y.reshape(l,1),tr0y.reshape(l,1)),axis=1)
+        
+        # Query depths for individual ruptures
+        panel_ix0_=panel_ix0.copy()
+        panel_ix0_[panel_ix0==-1]=0
+        panel_ix0_[panel_ix0==self.fault._num_panels]=self.fault._num_panels-1
+        c0z = np.zeros(c0x.shape)
+        for i in range(len(c0x)):
+            c0z[i]=self.fault._query_depth(c0x[i], c0y[i], panel_ix0_[i])
+
+        
+        # Parse outputs into dictionaries, one which records whole rupture details and the other that 
+        # records sub rupture details
+        Events = {'Event_ID':event_id,
+                  'Length':L,
+                  'Width':W,
+                  'Area':A,
+                  'Displacement':D,
+                  'Max_Displacement':max_disp,
+                  'Moment':M0,
+                  'Magnitude':Mw,
+                  'Center_X':cx,
+                  'Center_Y':cy
+                  }
+        
+        SubEvents ={'Event_ID':event_id0,
+                     'Length':L0,
+                     'Width':W0,
+                     'Displacement':D0,
+                     'Panel_IX':panel_ix0,
+                     'Dip':dip0,
+                     'Center_X':c0x,
+                     'Center_Y':c0y,
+                     'Center_Z':c0z,
+                     'Bound_X':bound0x,
+                     'Bound_Y':bound0y}
+    
+        return Events,SubEvents
+
     
     def _ruptures_on_fault_af(self,L,W,A,D,M0,Mw,Mw_min,verbose,seed=1,stay_on_fault=True,
                               rupture_interseismic=False,is_fixed_max=False,
@@ -3022,7 +4408,8 @@ class EarthquakeSequence:
             too_long = L > self.fault._length[0]
             if np.any(too_long):
                 L[too_long]=self.fault._length[0]
-                _,W[too_long],A[too_long],D[too_long],M0[too_long] = _leonard14_scaling(self.fault._fault_type,L=L[too_long]) 
+                # _,W[too_long],A[too_long],D[too_long],M0[too_long] = _leonard14_scaling(self._fault_type,L=L[too_long]) 
+                _,W[too_long],A[too_long],D[too_long],M0[too_long] = self._calc_rupture_scaling(L=L[too_long])
                 lc[too_long]=0
                 ll[too_long]=-self.fault._length[0]/2
                 lr[too_long]=self.fault._length[0]/2
@@ -3076,6 +4463,30 @@ class EarthquakeSequence:
             if np.any(np.array(self.fault._panel_types)=='A'):
                 # Index of panels that are above coseismic
                 ab_panels_ix = np.argwhere(np.array(self.fault._panel_types)=='A').ravel() 
+                # Range of x nodes on fault above coseismic
+                ab_x_nodes=self.fault._fx[ab_panels_ix[0]:ab_panels_ix[-1]+2]
+                # Dip of above panels included
+                ab_dips = self.fault._dip[ab_panels_ix]
+                dx = 0.1
+                x_vec_ab = np.arange(ab_x_nodes[0],ab_x_nodes[-1]+dx,dx)
+                w_inc_ab = np.zeros(x_vec_ab.shape)
+                for i in range(len(ab_dips)):
+                    idx = (x_vec_ab >= ab_x_nodes[i]) & (x_vec_ab < ab_x_nodes[i+1])
+                    w_inc_ab[idx] = dx/np.cos(np.radians(ab_dips[i]))
+                    
+                w_ab_bot_up = np.flip(np.cumsum(np.flip(w_inc_ab)))
+                w_ab_top_down = np.cumsum(w_inc_ab)
+                if meanW_2 < np.max(w_ab_bot_up):
+                    # w_ab_top_ix = np.argmin(np.abs(w_ab_bot_up-meanW_2))
+                    w_ab_top_ix = np.argmin(np.abs(w_ab_top_down-meanW_2))
+                    min_val = np.min([x_vec_ab[w_ab_top_ix],x_vec[w_top_ix],x_vec[w_bot_ix]])
+                else:
+                    meanW_2_rem = meanW_2 - np.max(w_ab_top_down)
+                    w_rem_top_ix = np.argmin(np.abs(w_top_down-meanW_2_rem))
+                    min_val = np.min([x_vec[w_rem_top_ix],x_vec[w_top_ix],x_vec[w_bot_ix]])
+            elif np.any(np.array(self.fault._panel_types)=='AI'):
+                # Index of panels that are above coseismic
+                ab_panels_ix = np.argwhere(np.array(self.fault._panel_types)=='AI').ravel() 
                 # Range of x nodes on fault above coseismic
                 ab_x_nodes=self.fault._fx[ab_panels_ix[0]:ab_panels_ix[-1]+2]
                 # Dip of above panels included
@@ -3157,7 +4568,30 @@ class EarthquakeSequence:
                             w_rem_top_ix = np.argmin(np.abs(w_top_down-meanW_2_rem))
                             min_val = np.min([x_vec[w_rem_top_ix],x_vec[w_top_ix],x_vec[w_bot_ix]])
                             wc[widx] = rng.uniform(low=min_val,high=x_vec[w_bot_ix],size=n)
-
+                    elif np.any(np.array(self.fault._panel_types)=='AI'):
+                        # Index of panels that are above coseismic
+                        ab_panels_ix = np.argwhere(np.array(self.fault._panel_types)=='AI').ravel() 
+                        # Range of x nodes on fault above coseismic
+                        ab_x_nodes=self.fault._fx[ab_panels_ix[0]:ab_panels_ix[-1]+2]
+                        # Dip of above panels included
+                        ab_dips = self.fault._dip[ab_panels_ix]
+                        dx = 0.1
+                        x_vec_ab = np.arange(ab_x_nodes[0],ab_x_nodes[-1]+dx,dx)
+                        w_inc_ab = np.zeros(x_vec_ab.shape)
+                        for i in range(len(ab_dips)):
+                            idx = (x_vec_ab >= ab_x_nodes[i]) & (x_vec_ab < ab_x_nodes[i+1])
+                            w_inc_ab[idx] = dx/np.cos(np.radians(ab_dips[i]))
+                            
+                        w_ab_top_down = np.cumsum(w_inc_ab)
+                        w_ab_top_ix = np.argmin(np.abs(w_ab_top_down-meanW_2))
+                
+                        if meanW_2 <  np.max(w_ab_top_down):
+                            wc[widx] = rng.uniform(low=x_vec_ab[w_ab_top_ix],high=x_vec[w_bot_ix],size=n)
+                        else:
+                            meanW_2_rem = meanW_2 - np.max(w_ab_top_down)
+                            w_rem_top_ix = np.argmin(np.abs(w_top_down-meanW_2_rem))
+                            min_val = np.min([x_vec[w_rem_top_ix],x_vec[w_top_ix],x_vec[w_bot_ix]])
+                            wc[widx] = rng.uniform(low=min_val,high=x_vec[w_bot_ix],size=n)
                     else:
                         wc[widx] = rng.uniform(low=x_vec[w_top_ix],high=x_vec[w_bot_ix],size=n)
         
@@ -3190,6 +4624,30 @@ class EarthquakeSequence:
                     if np.any(np.array(self.fault._panel_types)=='A'):
                         # Index of panels that are above coseismic
                         ab_panels_ix = np.argwhere(np.array(self.fault._panel_types)=='A').ravel() 
+                        # Range of x nodes on fault above coseismic
+                        ab_x_nodes=self.fault._fx[ab_panels_ix[0]:ab_panels_ix[-1]+2]
+                        # Dip of above panels included
+                        ab_dips = self.fault._dip[ab_panels_ix]
+                        dx = 0.1
+                        x_vec_ab = np.arange(ab_x_nodes[0],ab_x_nodes[-1]+dx,dx)
+                        w_inc_ab = np.zeros(x_vec_ab.shape)
+                        for i in range(len(ab_dips)):
+                            idx = (x_vec_ab >= ab_x_nodes[i]) & (x_vec_ab < ab_x_nodes[i+1])
+                            w_inc_ab[idx] = dx/np.cos(np.radians(ab_dips[i]))
+                            
+                        w_ab_top_down = np.cumsum(w_inc_ab)
+                        w_ab_top_ix = np.argmin(np.abs(w_ab_top_down-meanW_2))
+                        
+                        if meanW_2 <  np.max(w_ab_top_down):
+                            wc[widx] = rng.uniform(low=x_vec_ab[w_ab_top_ix],high=co_x_nodes[-1],size=n)
+                        else:
+                            meanW_2_rem = meanW_2 - np.max(w_ab_top_down)
+                            w_rem_top_ix = np.argmin(np.abs(w_top_down-meanW_2_rem))
+                            min_val = np.min([x_vec[w_rem_top_ix],x_vec[w_top_ix]])
+                            wc[widx] = rng.uniform(low=min_val,high=co_x_nodes[-1],size=n)
+                    elif np.any(np.array(self.fault._panel_types)=='AI'):
+                        # Index of panels that are above coseismic
+                        ab_panels_ix = np.argwhere(np.array(self.fault._panel_types)=='AI').ravel() 
                         # Range of x nodes on fault above coseismic
                         ab_x_nodes=self.fault._fx[ab_panels_ix[0]:ab_panels_ix[-1]+2]
                         # Dip of above panels included
@@ -3260,7 +4718,8 @@ class EarthquakeSequence:
         too_long = L > self.fault._length[0]
         if np.any(too_long):
             L[too_long]=self.fault._length[0]
-            _,W[too_long],A[too_long],D[too_long],M0[too_long] = _leonard14_scaling(self.fault._fault_type,L=L[too_long]) 
+            # _,W[too_long],A[too_long],D[too_long],M0[too_long] = _leonard14_scaling(self._fault_type,L=L[too_long])
+            _,W[too_long],A[too_long],D[too_long],M0[too_long] = self._calc_rupture_scaling(L=L[too_long]) 
             lc[too_long]=0
             ll[too_long]=-self.fault._length[0]/2
             lr[too_long]=self.fault._length[0]/2
@@ -3312,13 +4771,14 @@ class EarthquakeSequence:
             W0[too_high] = (bottom_z[too_high]-0.1)/np.sin(np.radians(dip0[too_high]))
             wt0[too_high] = -W0[too_high]*np.cos(np.radians(dip0[too_high]))
             wc0[too_high] = wt0[too_high]/2
-            if (self.fault._fault_type=='Interplate_DS') | (self.fault._fault_type=='SCR_DS'):
+            if (self._fault_type=='Interplate_DS') | (self._fault_type=='SCR_DS') | (self._fault_type=='Reverse') | (self._fault_type=='Normal') | (self._fault_type=='Strike_Slip'):
                 # Updated total widths for each event
                 W=np.bincount(event_id0,W0,minlength=len(W))
                 # Update lengths and other values
                 events_too_high = event_id0[too_high]
                 event_idx = np.isin(event_id,events_too_high)
-                L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = _leonard14_scaling(self.fault._fault_type,W=W[event_idx])
+                # L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = _leonard14_scaling(self._fault_type,W=W[event_idx])
+                L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = self._calc_rupture_scaling(W=W[event_idx])
                 # Update half lengths of rupture
                 ll = lc - L/2
                 lr = lc + L/2
@@ -3338,14 +4798,15 @@ class EarthquakeSequence:
                 wc0 = wc0[~off_fault]
                 wt0 = wt0[~off_fault]
                 wb0 = wb0[~off_fault]
-                if (self.fault._fault_type=='Interplate_DS') | (self.fault._fault_type=='SCR_DS'):
+                if (self._fault_type=='Interplate_DS') | (self._fault_type=='SCR_DS') | (self._fault_type=='Reverse') | (self._fault_type=='Normal') | (self._fault_type=='Strike_Slip'):
                     # Updated total widths for each event
                     W=np.bincount(event_id0,W0,minlength=len(W))
                     # Update lengths and other values
                     event_idx = np.logical_and(np.isin(event_id,events_that_include_off_fault),W>0)
                     event_idx0 = np.logical_and(np.isin(event_id,events_that_include_off_fault),W==0)
                     if np.sum(event_idx)>0:
-                        L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = _leonard14_scaling(self.fault._fault_type,W=W[event_idx])
+                        # L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = _leonard14_scaling(self._fault_type,W=W[event_idx])
+                        L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = self._calc_rupture_scaling(W=W[event_idx])
                     if np.sum(event_idx0)>0:
                         L[event_idx0]=0; A[event_idx0]=0; D[event_idx0]=0; M0[event_idx0]=0
                     # Update half lengths of rupture
@@ -3382,13 +4843,14 @@ class EarthquakeSequence:
                 wc0 = wc0[~interseismic]
                 wt0 = wt0[~interseismic]
                 wb0 = wb0[~interseismic]
-                if (self.fault._fault_type=='Interplate_DS') | (self.fault._fault_type=='SCR_DS'):
+                if (self._fault_type=='Interplate_DS') | (self._fault_type=='SCR_DS') | (self._fault_type=='Reverse') | (self._fault_type=='Normal') | (self._fault_type=='Strike_Slip'):
                     # Updated total widths for each event
                     W=np.bincount(event_id0,W0,minlength=len(W))
                     # Update lengths and other values
                     event_idx = np.logical_and(np.isin(event_id,events_that_rupture_interseismic),W>0)
                     event_idx0 = np.logical_and(np.isin(event_id,events_that_rupture_interseismic),W==0)
-                    L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = _leonard14_scaling(self.fault._fault_type,W=W[event_idx])
+                    # L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = _leonard14_scaling(self._fault_type,W=W[event_idx])
+                    L[event_idx],_,A[event_idx],D[event_idx],M0[event_idx] = self._calc_rupture_scaling(W=W[event_idx])
                     L[event_idx0]=0;  A[event_idx0]=0; D[event_idx0]=0; M0[event_idx0]=0
                     # Update half lengths of rupture
                     ll = lc - L/2
@@ -4151,69 +5613,84 @@ class EarthquakeSequence:
         # Find the maximum slip based on creep rate
         max_slip = self.fault._slip_rate*T
 
-        if type(self.fault)==DippingFault:
-            # Sort by event id
-            six = np.argsort(SE['Event_ID'])
-            # Translate all ruptures into rotated coordinates
-            bxp = SE['Bound_X'][six]*np.cos(np.radians(-self.fault._strike+90)) + SE['Bound_Y'][six]*np.sin(np.radians(-self.fault._strike+90))
-            byp = -SE['Bound_X'][six]*np.sin(np.radians(-self.fault._strike+90)) + SE['Bound_Y'][six]*np.cos(np.radians(-self.fault._strike+90))
-            # Extract upper left and lower right corners
-            lxp = bxp[:,3]; lyp = byp[:,3]
-            rxp = bxp[:,1]; ryp = byp[:,1]
-            # Translate all fault points into rotated coordinates
-            mx = self.fault._MX.ravel()
-            my = self.fault._MY.ravel()
-            xp = mx*np.cos(np.radians(-self.fault._strike+90)) + my*np.sin(np.radians(-self.fault._strike+90))
-            yp = -mx*np.sin(np.radians(-self.fault._strike+90)) + my*np.cos(np.radians(-self.fault._strike+90))
-
-            # Iterate through each rupture and assign displacements
-            # Calculate running maximum sum
-            D = np.zeros(xp.shape)
-            D_cumsum = np.zeros(lxp.shape)
-            for i in range(len(lxp)):
-                D0 = np.zeros(xp.shape)
-                idx = (xp>=lxp[i]) & (xp<=rxp[i]) & (yp<=lyp[i]) & (yp>=ryp[i])
-                D0[idx]=SE['Displacement'][six][i]
-                D += D0 
-                D_cumsum[i]=np.max(D)
-
+        # Check if max displacement has already been calculated, which will be true if a weighted scheme was used
+        # for calculating rupture locations
+        if 'Max_Displacement' in E:
+            # Ensure events are sorted
+            six = np.argsort(E['Event_ID'])
             # Find where the maximum cumulative displacement is just under the maximum slip
             # from creep
-            didx = D_cumsum <= max_slip
+            didx = E['Max_Displacement'] <= max_slip
             # Find the event ID where this occurs
-            last_event = SE['Event_ID'][six][didx][-1]
+            last_event = E['Event_ID'][six][didx][-1]
             # Regenerate index based on event ID
             idx = E['Event_ID']<=last_event
-            ridx = ~idx
-        elif type(self.fault)==VerticalFault:
-            # Sort by event id
-            six = np.argsort(SE['Event_ID'])
-            # Extract upper left and lower right 
-            bx = SE['Bound_L']; by=SE['Bound_Y']
-            lx = bx[:,3]; ly=by[:,3]
-            rx = bx[:,1]; ry=by[:,1]
-            # Extract fault points
-            x = self.fault._FY.ravel()
-            y = self.fault._FZ.ravel()
+            ridx = ~idx            
+        else:
 
-            # Iterate through each rupture and assign displacements
-            # Calculate running maximum sum
-            D = np.zeros(x.shape)
-            D_cumsum = np.zeros(lx.shape)
-            for i in range(len(lx)):
-                D0 = np.zeros(x.shape)
-                idx = (x>=lx[i]) & (x<=rx[i]) & (y<=ly[i]) & (y>=ry[i])
-                D0[idx]=SE['Displacement'][six][i]
-                D += D0 
-                D_cumsum[i]=np.max(D)
-            # Find where the maximum cumulative displacement is just under the maximum slip
-            # from creep
-            didx = D_cumsum <= max_slip
-            # Find the event ID where this occurs
-            last_event = SE['Event_ID'][six][didx][-1]
-            # Regenerate index based on event ID
-            idx = E['Event_ID']<=last_event
-            ridx = ~idx
+            if type(self.fault)==DippingFault:
+                # Sort by event id
+                six = np.argsort(SE['Event_ID'])
+                # Translate all ruptures into rotated coordinates
+                bxp = SE['Bound_X'][six]*np.cos(np.radians(-self.fault._strike+90)) + SE['Bound_Y'][six]*np.sin(np.radians(-self.fault._strike+90))
+                byp = -SE['Bound_X'][six]*np.sin(np.radians(-self.fault._strike+90)) + SE['Bound_Y'][six]*np.cos(np.radians(-self.fault._strike+90))
+                # Extract upper left and lower right corners
+                lxp = bxp[:,3]; lyp = byp[:,3]
+                rxp = bxp[:,1]; ryp = byp[:,1]
+                # Translate all fault points into rotated coordinates
+                mx = self.fault._MX.ravel()
+                my = self.fault._MY.ravel()
+                xp = mx*np.cos(np.radians(-self.fault._strike+90)) + my*np.sin(np.radians(-self.fault._strike+90))
+                yp = -mx*np.sin(np.radians(-self.fault._strike+90)) + my*np.cos(np.radians(-self.fault._strike+90))
+
+                # Iterate through each rupture and assign displacements
+                # Calculate running maximum sum
+                D = np.zeros(xp.shape)
+                D_cumsum = np.zeros(lxp.shape)
+                for i in range(len(lxp)):
+                    D0 = np.zeros(xp.shape)
+                    idx = (xp>=lxp[i]) & (xp<=rxp[i]) & (yp<=lyp[i]) & (yp>=ryp[i])
+                    D0[idx]=SE['Displacement'][six][i]
+                    D += D0 
+                    D_cumsum[i]=np.max(D)
+
+                # Find where the maximum cumulative displacement is just under the maximum slip
+                # from creep
+                didx = D_cumsum <= max_slip
+                # Find the event ID where this occurs
+                last_event = SE['Event_ID'][six][didx][-1]
+                # Regenerate index based on event ID
+                idx = E['Event_ID']<=last_event
+                ridx = ~idx
+            elif type(self.fault)==VerticalFault:
+                # Sort by event id
+                six = np.argsort(SE['Event_ID'])
+                # Extract upper left and lower right 
+                bx = SE['Bound_L']; by=SE['Bound_Y']
+                lx = bx[:,3]; ly=by[:,3]
+                rx = bx[:,1]; ry=by[:,1]
+                # Extract fault points
+                x = self.fault._FY.ravel()
+                y = self.fault._FZ.ravel()
+
+                # Iterate through each rupture and assign displacements
+                # Calculate running maximum sum
+                D = np.zeros(x.shape)
+                D_cumsum = np.zeros(lx.shape)
+                for i in range(len(lx)):
+                    D0 = np.zeros(x.shape)
+                    idx = (x>=lx[i]) & (x<=rx[i]) & (y<=ly[i]) & (y>=ry[i])
+                    D0[idx]=SE['Displacement'][six][i]
+                    D += D0 
+                    D_cumsum[i]=np.max(D)
+                # Find where the maximum cumulative displacement is just under the maximum slip
+                # from creep
+                didx = D_cumsum <= max_slip
+                # Find the event ID where this occurs
+                last_event = SE['Event_ID'][six][didx][-1]
+                # Regenerate index based on event ID
+                idx = E['Event_ID']<=last_event
+                ridx = ~idx
 
         # Remove and propagate
         event_remove = E['Event_ID'][ridx]
@@ -4418,7 +5895,8 @@ class EarthquakeSequence:
 
         # Find total displacement for largest earthquake
         M0 = self.fault_M0_max
-        _,_,_,D,_ = _leonard14_scaling(self.fault._fault_type,M0=M0)
+        # _,_,_,D,_ = _leonard14_scaling(self._fault_type,M0=M0)
+        _,_,_,D,_ = self._calc_rupture_scaling(M0=M0)
 
         # Determine the horizontal (strike-slip) component of the displacement
         horz_part = self.fault._ss[0] / (self.fault._ss[0] + self.fault._ds[0])
@@ -4427,13 +5905,15 @@ class EarthquakeSequence:
         # Check if the input timestep is likely to run into stability problems
         if horz_d>0:
             if type(self.grid)==RasterModelGrid:
-                dt_max = self.grid.dx/horz_d 
+                dt_max = self.grid.dx/(0.5*horz_d) 
             elif type(self.grid)==HexModelGrid:
-                dt_max = self.grid.spacing/horz_d 
+                dt_max = self.grid.spacing/(0.5*horz_d) 
 
             if dt >= dt_max:
-                raise ValueError('Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, reduce the timestep.')        
-        
+                str = f'Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
+                warnings.resetwarnings()
+                warnings.warn(str,UserWarning)
+
         # Store sequence input parameters
         self.eq_sequence_params = {'Type':'fixed_max',
                                    'T':T,
@@ -4460,7 +5940,8 @@ class EarthquakeSequence:
         M0_char = _eq_magnitude_to_moment(Mw_char)
         
         # Calculate total seismic moment that should be accommodated over duration of sequence
-        L,W,A,D,_ = _leonard14_scaling(self.fault._fault_type,M0=M0_char)
+        # L,W,A,D,_ = _leonard14_scaling(self._fault_type,M0=M0_char)
+        L,W,A,D,_ = self._calc_rupture_scaling(M0=M0_char)
         self.M0_total = A * self.fault._mu * self.fault._mean_slip_rate * T * self._moment_fraction
         
         # Determine the number of repeating max earthquakes to more of the moment (sequence will be clipped later)
@@ -4482,7 +5963,8 @@ class EarthquakeSequence:
         # and randomly place on fault plane
         
         if simulate_aftershocks:
-            L,W,A,D,_ = _leonard14_scaling(self.fault._fault_type,M0=M0)
+            # L,W,A,D,_ = _leonard14_scaling(self._fault_type,M0=M0)
+            L,W,A,D,_ = self._calc_rupture_scaling(M0=M0)
             
             # Map ruptures onto the fault
             if type(self.fault)==DippingFault:
@@ -4637,9 +6119,9 @@ class EarthquakeSequence:
 
         if max_horz_disp>0:
             if type(self.grid)==RasterModelGrid:
-                dt_max = self.grid.dx/max_horz_disp 
+                dt_max = self.grid.dx/(0.5*max_horz_disp) 
             elif type(self.grid)==HexModelGrid:
-                dt_max = self.grid.spacing/max_horz_disp 
+                dt_max = self.grid.spacing/(0.5*max_horz_disp) 
 
             if dt >= dt_max:
                 str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
@@ -4696,8 +6178,14 @@ class EarthquakeSequence:
             Parameter that describes the sampling space for rupture centers along the
             strike of fault. If set to 'Uniform', effectively a boxcar probability 
             for rupture centers along strike, but will be trimmed inward if 'stay_on_fault'
-            is set to True. Alternatively, if set to 'Gaussian', the probability of 
-            rupture centers being located near the center of the fault will be higher.
+            is set to True. If set to 'Gaussian', the probability of rupture centers being
+            located near the center of the fault will be higher. If set to 'Weighted', the 
+            function will iteratively calculate displacement on the seismogenic portion of
+            the fault plane and use the distribution of displacement to make it more likely
+            that subsequent rupture centers will be located in an area with relatively low 
+            displacement. The 'Weighted' option is more computationally expensive than either
+            'Uniform' or 'Gaussian', but will generally lead to displacement being more evenly
+            distributed over the seismogenic portion of the fault plane.
             The default is 'Uniform'.
         verbose : Boolean, optional
             Flag to print out progress in generating the earthquake sequence. If model time
@@ -4753,7 +6241,8 @@ class EarthquakeSequence:
 
         # Find total displacement for largest earthquake
         M0 = self.fault_M0_max
-        _,_,_,D,_ = _leonard14_scaling(self.fault._fault_type,M0=M0)
+        # _,_,_,D,_ = _leonard14_scaling(self._fault_type,M0=M0)
+        _,_,_,D,_ = self._calc_rupture_scaling(M0=M0)
 
         # Determine the horizontal (strike-slip) component of the displacement
         horz_part = self.fault._ss[0] / (self.fault._ss[0] + self.fault._ds[0])
@@ -4762,12 +6251,32 @@ class EarthquakeSequence:
         # Check if the input timestep is likely to run into stability problems
         if horz_d>0:
             if type(self.grid)==RasterModelGrid:
-                dt_max = self.grid.dx/horz_d 
+                dt_max = self.grid.dx/(0.5*horz_d) 
             elif type(self.grid)==HexModelGrid:
-                dt_max = self.grid.spacing/horz_d 
+                dt_max = self.grid.spacing/(0.5*horz_d) 
 
             if dt >= dt_max:
-                raise ValueError('Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, reduce the timestep.')        
+                str = f'Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
+                warnings.resetwarnings()
+                warnings.warn(str,UserWarning)
+
+        # Check inputs
+        if (center_loc=='Uniform') | (center_loc=='Gaussian') | (center_loc=='Weighted'):
+            pass 
+        else:
+            raise ValueError('"center_loc" must be set to "Uniform", "Gaussian", or "Weighted".')
+
+        if (annual_rate_dist=='Poisson') | (annual_rate_dist=='NegativeBinomial'):
+            pass 
+        else:
+            raise ValueError('"annual_rate_dist" must be set to either "Poisson" or "NegativeBinomial".')
+
+        # Check aftershocks and center_loc
+        if (simulate_aftershocks) & (center_loc=='Weighted'):
+            str = 'Aftershocks and displacement weighted placement of ruptures are not implemented together, setting "center_loc" to "Uniform"'
+            warnings.resetwarnings()
+            warnings.warn(str,UserWarning)
+            center_loc='Uniform'
                 
         
         # Store sequence input parameters
@@ -4823,7 +6332,8 @@ class EarthquakeSequence:
         # and randomly place on fault plane
         
         if simulate_aftershocks:
-            L,W,A,D,_ = _leonard14_scaling(self.fault._fault_type,M0=M0)
+            # L,W,A,D,_ = _leonard14_scaling(self._fault_type,M0=M0)
+            L,W,A,D,_ = self._calc_rupture_scaling(M0=M0)
             
             # Map ruptures onto the fault
             if type(self.fault)==DippingFault:
@@ -4839,21 +6349,28 @@ class EarthquakeSequence:
                 
             
         else:
-            L,W,A,D,_ = _leonard14_scaling(self.fault._fault_type,M0=M0_event)
+            # L,W,A,D,_ = _leonard14_scaling(self._fault_type,M0=M0_event)
+            L,W,A,D,_ = self._calc_rupture_scaling(M0=M0_event)
             L = np.full(num_events,L)
             W = np.full(num_events,W)
             A = np.full(num_events,A)
             D = np.full(num_events,D)
             
             # Map ruptures onto the fault
-            if type(self.fault)==DippingFault:
+            if (type(self.fault)==DippingFault) & (center_loc != 'Weighted'):
                 E,SubEvents = self._ruptures_on_fault(L,W,A,D,M0,Mw,verbose,seed=seed,stay_on_fault=stay_on_fault,
                                                        rupture_interseismic=rupture_interseismic,
                                                        center_loc=center_loc,is_fixed_max=False)
-            elif type(self.fault)==VerticalFault:
+            elif (type(self.fault)==DippingFault) & (center_loc == 'Weighted'):
+                E,SubEvents = self._ruptures_on_fault_disp_weighted(L,W,A,D,M0,Mw,verbose,seed=seed,
+                                                                    rupture_interseismic=rupture_interseismic)
+            elif (type(self.fault)==VerticalFault) & (center_loc != 'Weighted'):
                 E,SubEvents = self._ruptures_on_vert_fault(L,W,A,D,M0,Mw,verbose,seed=seed,stay_on_fault=stay_on_fault,
                                                            rupture_interseismic=rupture_interseismic,
                                                            center_loc=center_loc,is_fixed_max=False)
+            elif (type(self.fault)==VerticalFault) & (center_loc == 'Weighted'):
+                E,SubEvents = self._ruptures_on_vert_fault_disp_weighted(L,W,A,D,M0,Mw,verbose,seed=seed,
+                                                                        rupture_interseismic=rupture_interseismic) 
             
         
         if verbose:
@@ -5040,9 +6557,9 @@ class EarthquakeSequence:
 
         if max_horz_disp>0:
             if type(self.grid)==RasterModelGrid:
-                dt_max = self.grid.dx/max_horz_disp 
+                dt_max = self.grid.dx/(0.5*max_horz_disp) 
             elif type(self.grid)==HexModelGrid:
-                dt_max = self.grid.spacing/max_horz_disp 
+                dt_max = self.grid.spacing/(0.5*max_horz_disp) 
 
             if dt >= dt_max:
                 str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
@@ -5157,8 +6674,14 @@ class EarthquakeSequence:
             Parameter that describes the sampling space for rupture centers along the
             strike of fault. If set to 'Uniform', effectively a boxcar probability 
             for rupture centers along strike, but will be trimmed inward if 'stay_on_fault'
-            is set to True. Alternatively, if set to 'Gaussian', the probability of 
-            rupture centers being located near the center of the fault will be higher.
+            is set to True. If set to 'Gaussian', the probability of rupture centers being
+            located near the center of the fault will be higher. If set to 'Weighted', the 
+            function will iteratively calculate displacement on the seismogenic portion of
+            the fault plane and use the distribution of displacement to make it more likely
+            that subsequent rupture centers will be located in an area with relatively low 
+            displacement. The 'Weighted' option is more computationally expensive than either
+            'Uniform' or 'Gaussian', but will generally lead to displacement being more evenly
+            distributed over the seismogenic portion of the fault plane.
             The default is 'Uniform'.
         verbose : Boolean, optional
             Flag to print out progress in generating the earthquake sequence. If model time
@@ -5206,7 +6729,8 @@ class EarthquakeSequence:
 
         # Find total displacement for largest earthquake
         M0 = self.fault_M0_max
-        _,_,_,D,_ = _leonard14_scaling(self.fault._fault_type,M0=M0)
+        # _,_,_,D,_ = _leonard14_scaling(self._fault_type,M0=M0)
+        _,_,_,D,_ = self._calc_rupture_scaling(M0=M0)
 
         # Determine the horizontal (strike-slip) component of the displacement
         horz_part = self.fault._ss[0] / (self.fault._ss[0] + self.fault._ds[0])
@@ -5215,13 +6739,33 @@ class EarthquakeSequence:
         # Check if the input timestep is likely to run into stability problems
         if horz_d>0:
             if type(self.grid)==RasterModelGrid:
-                dt_max = self.grid.dx/horz_d 
+                dt_max = self.grid.dx/(0.5*horz_d) 
             elif type(self.grid)==HexModelGrid:
-                dt_max = self.grid.spacing/horz_d 
+                dt_max = self.grid.spacing/(0.5*horz_d) 
 
             if dt >= dt_max:
-                raise ValueError('Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, reduce the timestep.')        
-        
+                str = f'Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
+                warnings.resetwarnings()
+                warnings.warn(str,UserWarning)
+
+        # Check aftershocks and center_loc
+        if (simulate_aftershocks) & (center_loc=='Weighted'):
+            str = 'Aftershocks and displacement weighted placement of ruptures are not implemented together, setting "center_loc" to "Uniform"'
+            warnings.resetwarnings()
+            warnings.warn(str,UserWarning)
+            center_loc='Uniform'
+
+        # Check inputs
+        if (center_loc=='Uniform') | (center_loc=='Gaussian') | (center_loc=='Weighted'):
+            pass 
+        else:
+            raise ValueError('"center_loc" must be set to "Uniform", "Gaussian", or "Weighted".')
+
+        if (annual_rate_dist=='Poisson') | (annual_rate_dist=='NegativeBinomial'):
+            pass 
+        else:
+            raise ValueError('"annual_rate_dist" must be set to either "Poisson" or "NegativeBinomial".')
+
         # Store sequence input parameters
         self.eq_sequence_params = {'Type':'variable',
                                    'T':T,
@@ -5382,7 +6926,8 @@ class EarthquakeSequence:
         # and randomly place on fault plane
         
         if simulate_aftershocks:
-            L,W,A,D,_ = _leonard14_scaling(self.fault._fault_type,M0=M0)
+            # L,W,A,D,_ = _leonard14_scaling(self._fault_type,M0=M0)
+            L,W,A,D,_ = self._calc_rupture_scaling(M0=M0)
             
             # Map ruptures onto the fault
             if type(self.fault)==DippingFault:
@@ -5398,17 +6943,25 @@ class EarthquakeSequence:
                 
             
         else:
-            L,W,A,D,_ = _leonard14_scaling(self.fault._fault_type,M0=M0)  
+            # L,W,A,D,_ = _leonard14_scaling(self._fault_type,M0=M0)  
+            L,W,A,D,_ = self._calc_rupture_scaling(M0=M0) 
             
             # Map ruptures onto the fault
-            if type(self.fault)==DippingFault:
+            if (type(self.fault)==DippingFault) & (center_loc != 'Weighted'):
                 E,SubEvents = self._ruptures_on_fault(L,W,A,D,M0,Mw,verbose,seed=seed,stay_on_fault=stay_on_fault,
                                                        rupture_interseismic=rupture_interseismic,
                                                        center_loc=center_loc,is_fixed_max=False)
-            elif type(self.fault)==VerticalFault:
+            elif (type(self.fault)==DippingFault) & (center_loc == 'Weighted'):
+                E,SubEvents = self._ruptures_on_fault_disp_weighted(L,W,A,D,M0,Mw,verbose,seed=seed,
+                                                                    rupture_interseismic=rupture_interseismic)
+
+            elif (type(self.fault)==VerticalFault) & (center_loc != 'Weighted'):
                 E,SubEvents = self._ruptures_on_vert_fault(L,W,A,D,M0,Mw,verbose,seed=seed,stay_on_fault=stay_on_fault,
                                                            rupture_interseismic=rupture_interseismic,
-                                                           center_loc=center_loc,is_fixed_max=False)            
+                                                           center_loc=center_loc,is_fixed_max=False)  
+            elif (type(self.fault)==VerticalFault) & (center_loc == 'Weighted'):
+                E,SubEvents = self._ruptures_on_vert_fault_disp_weighted(L,W,A,D,M0,Mw,verbose,seed=seed,
+                                                                        rupture_interseismic=rupture_interseismic)                      
             
         
         if verbose:
@@ -5588,14 +7141,138 @@ class EarthquakeSequence:
 
         if max_horz_disp>0:
             if type(self.grid)==RasterModelGrid:
-                dt_max = self.grid.dx/max_horz_disp 
+                dt_max = self.grid.dx/(0.5*max_horz_disp) 
             elif type(self.grid)==HexModelGrid:
-                dt_max = self.grid.spacing/max_horz_disp 
+                dt_max = self.grid.spacing/(0.5*max_horz_disp) 
 
             if dt >= dt_max:
                 str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
                 warnings.resetwarnings()
                 warnings.warn(str,UserWarning)
+
+    def profile_parallel(self,num_samples=None):
+        '''
+        Function will run a small suite of test timesteps within a generated earthquake
+        sequence with and without parallel processing and then display a plot of 
+        computation times for with and without parallel processing as a funciton 
+        of the number of events per timestep. Note, that for testing parallel performance, 
+        this function will use the number of cores set by the "num_cores" optional
+        parameter when instantiating the EarthquakeSequence component.
+
+        Parameters
+        ----------
+        num_samples : int, optional
+            Number of events per timestep combinations to test. If left at the default,
+            will test at all unique number of events per timestep options. The default is None.
+
+
+        Returns
+        -------
+        None.
+
+        '''
+
+
+        try:
+            self.time_ix
+        except AttributeError:
+            raise AttributeError('An earthquake catalog must be first generated to use this method')
+
+        # Determine numbers of events
+        num_events_per_timestep = np.bincount(self.time_ix)
+        # Determine number of subevents per timestep 
+        num_subevents_per_timestep = np.bincount(self.time_ix,weights=self.Events['Number_SubEvents'])
+        
+
+        # Find the unique number of events per timestep
+        events_per_timestep = np.unique(num_events_per_timestep)
+        events_per_timestep = events_per_timestep[np.nonzero(events_per_timestep)]
+
+        # Resample this at a specified number of samples
+        if num_samples != None:
+            if num_samples < len(events_per_timestep):
+                idx = np.round(np.linspace(0, len(events_per_timestep) - 1, num_samples)).astype(int)
+                events_per_timestep = events_per_timestep[idx]
+
+        p_times_max = []
+        sc_times_max = []
+
+        p_times_min = []
+        sc_times_min = []
+
+        for num_events in events_per_timestep:
+            if num_events>0:
+                idx = num_events_per_timestep == num_events
+                ix_list = np.argwhere(idx)
+                
+                subevents_in_those_timesteps = num_subevents_per_timestep[ix_list]
+                
+                max_ix = ix_list[num_subevents_per_timestep[ix_list].argmax()]
+                min_ix = ix_list[num_subevents_per_timestep[ix_list].argmin()]
+                
+                event_ids = self.Events['Event_ID'][self.time_ix==max_ix[0]]
+
+                if type(self.fault)==DippingFault:
+                    tp0 = time.time()
+                    cvx,cvy,cvz = _calc_elastic_dipping_mp(self.fault._xs,self.fault._ys,self.fault._zs,
+                                                           self.fault._strike,self.fault._ss,self.fault._ds,
+                                                           self.fault._mu,self.fault._nu,
+                                                           self.Events,self.SubEvents,event_ids,self._num_cores,
+                                                           False,None)
+                    tp1 = time.time()
+                elif type(self.fault)==VerticalFault:
+                    tp0 = time.time()
+                    cvx,cvy,cvz = _calc_elastic_vertical_mp(self.fault._xs,self.fault._ys,self.fault._zs,
+                                                            90.,self.fault._ss,self.fault._ds,
+                                                            self.fault._mu,self.fault._nu,
+                                                            self.Events,self.SubEvents,event_ids,self._num_cores,
+                                                            False,None)
+                    tp1 = time.time()
+
+                tsc0 = time.time()
+                for event in event_ids:
+                    cvx0,cvy0,cvz0 = self._calc_coseismic_vel(event)
+                tsc1 = time.time()
+
+                p_times_max.append(tp1-tp0)
+                sc_times_max.append(tsc1-tsc0)
+
+                event_ids = self.Events['Event_ID'][self.time_ix==min_ix[0]]
+
+                if type(self.fault)==DippingFault:
+                    tp0 = time.time()
+                    cvx,cvy,cvz = _calc_elastic_dipping_mp(self.fault._xs,self.fault._ys,self.fault._zs,
+                                                           self.fault._strike,self.fault._ss,self.fault._ds,
+                                                           self.fault._mu,self.fault._nu,
+                                                           self.Events,self.SubEvents,event_ids,self._num_cores,
+                                                           False,None)
+                    tp1 = time.time()
+                elif type(self.fault)==VerticalFault:
+                    tp0 = time.time()
+                    cvx,cvy,cvz = _calc_elastic_vertical_mp(self.fault._xs,self.fault._ys,self.fault._zs,
+                                                            90.,self.fault._ss,self.fault._ds,
+                                                            self.fault._mu,self.fault._nu,
+                                                            self.Events,self.SubEvents,event_ids,self._num_cores,
+                                                            False,None)
+                    tp1 = time.time()
+
+                tsc0 = time.time()
+                for event in event_ids:
+                    cvx0,cvy0,cvz0 = self._calc_coseismic_vel(event)
+                tsc1 = time.time()
+
+                p_times_min.append(tp1-tp0)
+                sc_times_min.append(tsc1-tsc0)
+
+        plt.figure()
+        plt.plot(events_per_timestep,sc_times_max,c='k',label='Single Core Max')
+        plt.plot(events_per_timestep,p_times_max,c='r',label='Parallel Max')
+        plt.plot(events_per_timestep,sc_times_min,c='k',label='Single Core Min',linestyle='--')
+        plt.plot(events_per_timestep,p_times_min,c='r',label='Parallel Min',linestyle='--')
+        plt.xlabel('Events Per Timestep')
+        plt.ylabel('Computation Time [seconds]')
+        plt.legend(loc='best')
+
 
     def run_one_step(self,dt):
         """
@@ -5649,6 +7326,43 @@ class EarthquakeSequence:
                 # Filter out any nans from list of events, 
                 # only relevant if aftershocks are included
                 event_ids = event_ids[~np.isnan(moments)]
+
+                # Add displacements to mapped displacements if tracking
+                if self.fault.track_displacement:
+                    if type(self.fault)==DippingFault:
+                        # Do coseismic portion
+                        for event in event_ids:
+                            event_idx = self.SubEvents['Event_ID']==event
+                            bxI = self.SubEvents['Bound_X'][event_idx]
+                            byI = self.SubEvents['Bound_Y'][event_idx]
+                            for i in range(len(bxI)):
+                                bx=bxI[i]
+                                by=byI[i]
+                                # Populate displacement patches on fault
+                                p = path.Path([[bx[0],by[0]],[bx[1],by[1]],[bx[2],by[2]],[bx[3],by[3]],[bx[4],by[4]]])
+                                idx = p.contains_points(self.fault.fault_grid_xy)
+                                IDX = idx.reshape(self.fault._MX.shape)
+                                D0 =np.zeros(self.fault._MX.shape)
+                                D0[IDX] = self.SubEvents['Displacement'][event_idx][i]
+                                self.fault.displacement_map += D0
+
+                    elif type(self.fault)==VerticalFault:
+                        #Do coseismic portion
+                        for event in event_ids:
+                            event_idx = self.SubEvents['Event_ID']==event
+                            bxI = self.SubEvents['Bound_L'][event_idx]
+                            byI = self.SubEvents['Bound_Z'][event_idx]
+                            for i in range(len(bxI)):
+                                bx=bxI[i]
+                                by=byI[i]
+                                # Populate displacement patches on fault
+                                p = path.Path([[bx[0]+0.1,by[0]],[bx[1]-0.1,by[1]],[bx[2]-0.1,by[2]],[bx[3]+0.1,by[3]],[bx[4]+0.1,by[4]]])
+                                idx = p.contains_points(self.fault.fault_grid_xy)
+                                IDX = idx.reshape(self.fault._FY.shape)
+                                D0 =np.zeros(self.fault._FY.shape)
+                                D0[IDX] = self.SubEvents['Displacement'][event_idx][i]
+                                self.fault.displacement_map += D0
+
                 # Store the list of events that occur in this timestep for the 
                 # coseismic landslide component if being used
                 self.events_to_occur = event_ids
@@ -5656,7 +7370,7 @@ class EarthquakeSequence:
                 # which occur in the timestep - this is the main bottle neck in terms of speed
                 # so parallelization here can significantly speed things up if multiple earthquakes
                 # occur in a single timestep. 
-                if self.parallel:
+                if (self.parallel) & (self._num_events_for_parallel < len(event_ids)):
                     if not(self.fault._topographic_correction):
                         if type(self.fault)==DippingFault:
                             cvx,cvy,cvz = _calc_elastic_dipping_mp(self.fault._xs,self.fault._ys,self.fault._zs,
@@ -5890,25 +7604,26 @@ class EarthquakeSequence:
         if return_handles:
             return f1,f2
 
-    def plot_ruptures(self,plot_rupture_centers=True,cmap='plasma',return_handles=False,fig1size=(10,10),fig2size=(10,10)):
+    def plot_displacement_map(self,plot_as_fraction_of_interseismic=False,cmap='plasma',return_handles=False,figsize=(10,10)):
         """
-        Method for visualizing distribution of earthquake ruptures. Plot will
-        have two subplots, one showing outlines of ruptures and the other showing
-        cumulative amounts of slip on the fault plane.
+        Method for visualizing distribution of cumulative displacement on fault surface.
 
         Parameters
         ----------
-        plot_rupture_centers : boolean, optional
-            Flag to turn on the plotting of the centers of individual ruptures
-            as dots. Turning these off by setting this parameter to False can
-            help to declutter the diagram if there are many ruptures.
-            The default is True.
+        plot_as_fraction_of_interseismic : boolean, optional
+            Flag to instead of plotting magnitudes of cumulative displacement on both
+            the seismogenic and aseismic portions of the fault, to plot the ratio between
+            accumulated displacement and expected displacement from the slip-rate and time.
+            For the interseismically creeping portion, will be 1. Default is False.
         cmap : str or colormap, optional
             Expects the name of a valid colormap or a valid colormap object. Sets
             the colormap the cumulative slip plot. The default is 'plasma'.
         return_handles : boolean, optional
-            Flag to return the figure handles of the generated figures. The default
+            Flag to return the figure handles of the generated figure. The default
             is False.
+        figsize : tuple, optional
+            Size of the figure in inches. The default is (10,10).
+
 
         Returns
         -------
@@ -5916,7 +7631,7 @@ class EarthquakeSequence:
             Handle to the produced figure.
 
         """
-        
+
         # Define polygon that outlines LEM domain
         if type(self.grid)==RasterModelGrid:
             ext_y=self.grid.extent[0]
@@ -5925,6 +7640,9 @@ class EarthquakeSequence:
             ext_y = np.max(self.grid.y_of_node)
             ext_x = np.max(self.grid.x_of_node)
         
+        if plot_as_fraction_of_interseismic:
+            total_slip = self.fault._slip_rate * self.model_time
+
         if type(self.fault)==DippingFault:
             MX = self.fault._MX
             MY = self.fault._MY
@@ -5933,36 +7651,51 @@ class EarthquakeSequence:
             m = np.hstack((mx.reshape((len(mx),1)),my.reshape((len(my),1))))
             D = np.zeros(MX.shape)
             
-            f1=plt.figure(figsize=fig1size,layout='tight')
-            f2=plt.figure(figsize=fig2size,layout='tight')
+            f1=plt.figure(figsize=figsize,layout='tight')
             
             sim_time = self.model_time
-            plt.suptitle('Length of Sequence : '+str(np.round(sim_time/1000,2))+' ka')
+            plt.title('Length of Sequence : '+str(np.round(sim_time/1000,2))+' ka')
             
             # Plot ruptures extents
-            ax1=f1.add_subplot(1,1,1)
-            ax1.set_aspect('equal')
+            ax1=plt.subplot(111)
             ax1.set_xlabel('X (m)')
             ax1.set_ylabel('Y (m)')
-            
-            ax2=f2.add_subplot(1,1,1)
-            ax2.set_aspect('equal')
-            ax2.set_xlabel('X (m)')
-            ax2.set_ylabel('Y (m)')
-                 
+            ax1.set_aspect('equal')
+                            
             ax1.plot([0,ext_x,ext_x,0,0],[0,0,ext_y,ext_y,0],c='k',linestyle=':',linewidth=2,label='LEM Boundary')
-            ax2.plot([0,ext_x,ext_x,0,0],[0,0,ext_y,ext_y,0],c='k',linestyle=':',linewidth=2,label='LEM Boundary')
+
             for i in range(self.fault._num_panels):
                 if self.fault._panel_types!=None:
                     if self.fault._panel_types[i]=='A':
-                        ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='b',linestyle=':')
-                        ax2.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='b',linestyle=':',zorder=1)
+                        ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='b',linestyle=':',zorder=1)
+                    elif self.fault._panel_types[i]=='AI':
+                        # ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='gray',linestyle=':',zorder=1)
+                        if self.fault._slip_rate_function == 'boxcar':
+                            # Generate displacements on interseismic section based on slip rate
+                            d = sim_time * self.fault._slip_rate
+                            pbx = self.fault._panel_boundaries[i][0]
+                            pby = self.fault._panel_boundaries[i][1]
+                            p = path.Path([[pbx[0],pby[0]],[pbx[1],pby[1]],[pbx[2],pby[2]],[pbx[3],pby[3]],[pbx[4],pby[4]]])
+                            idx = p.contains_points(m)
+                            IDX = idx.reshape(MX.shape)
+                            D0 =np.zeros(MX.shape)
+                            D0[IDX] = d
+                            D += D0 
+                        else:
+                            # Generate displacements on interseismic section based on slip rate
+                            d = sim_time * self.fault._slip_rate_along_fault
+                            pbx = self.fault._panel_boundaries[i][0]
+                            pby = self.fault._panel_boundaries[i][1]
+                            p = path.Path([[pbx[0],pby[0]],[pbx[1],pby[1]],[pbx[2],pby[2]],[pbx[3],pby[3]],[pbx[4],pby[4]]])
+                            idx = p.contains_points(m)
+                            IDX = idx.reshape(MX.shape)
+                            D0 = np.transpose(np.matlib.repmat(d,self.fault._MY.shape[1],1))
+                            D0[~IDX] = 0.
+                            D += D0
                     elif self.fault._panel_types[i]=='C':
-                        ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='r',linestyle=':')
-                        ax2.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='r',linestyle=':',zorder=1)
+                        ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='r',linestyle=':',zorder=1)
                     elif self.fault._panel_types[i]=='I':
-                        ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='k',linestyle=':')
-                        ax2.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='k',linestyle=':',zorder=1)
+                        ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='k',linestyle=':',zorder=1)
                         if self.fault._slip_rate_function == 'boxcar':
                             # Generate displacements on interseismic section based on slip rate
                             d = sim_time * self.fault._slip_rate
@@ -5987,16 +7720,12 @@ class EarthquakeSequence:
                             D += D0
                             
                 else:
-                    ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='k',linestyle=':')  
-                    ax2.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='k',linestyle=':',zorder=1)
+                    ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='k',linestyle=':',zorder=1)
                     
-            if plot_rupture_centers:
-                ax1.scatter(self.SubEvents['Center_X'],self.SubEvents['Center_Y'],c='g',s=1)
             for i in range(len(self.SubEvents['Event_ID'])):
                 bx=self.SubEvents['Bound_X'][i,:]
                 by=self.SubEvents['Bound_Y'][i,:]
-                ax1.plot(bx,by,c='g',linewidth=0.25) 
-                
+              
                 # Populate displacement patches on fault
                 p = path.Path([[bx[0],by[0]],[bx[1],by[1]],[bx[2],by[2]],[bx[3],by[3]],[bx[4],by[4]]])
                 idx = p.contains_points(m)
@@ -6004,16 +7733,26 @@ class EarthquakeSequence:
                 D0 =np.zeros(MX.shape)
                 D0[IDX] = self.SubEvents['Displacement'][i]
                 D += D0
-            if (np.isclose(self.fault._strike,0)) | (np.isclose(self.fault._strike,90)) | (np.isclose(self.fault._strike,180)) | (np.isclose(self.fault._strike,270)) | (np.isclose(self.fault._strike,360)):
-                im=ax2.imshow(D,origin='lower',extent=(np.min(mx),np.max(mx),np.min(my),np.max(my)),cmap=cmap)
-                # imshow doesn't work well for anything but a fault with a strike of 0/90/180/270/360
-            else:
-                im = ax2.scatter(mx,my,c=D.ravel(),cmap=cmap,s=1,zorder=0)
-            cbar=plt.colorbar(im,ax=ax2)
-            cbar.ax.set_ylabel('Total Displacement (m)')
             
-            ax2.set_xlim(ax1.get_xlim())
-            ax2.set_ylim(ax1.get_ylim())
+            if plot_as_fraction_of_interseismic:
+                if (np.isclose(self.fault._strike,0)) | (np.isclose(self.fault._strike,90)) | (np.isclose(self.fault._strike,180)) | (np.isclose(self.fault._strike,270)) | (np.isclose(self.fault._strike,360)):
+                    im=ax1.imshow(D/total_slip,origin='lower',extent=(np.min(mx),np.max(mx),np.min(my),np.max(my)),cmap=cmap)
+                    # imshow doesn't work well for anything but a fault with a strike of 0/90/180/270/360
+                else:
+                    im = ax1.scatter(mx,my,c=(D.ravel())/total_slip,cmap=cmap,s=1,zorder=0)
+                cbar=plt.colorbar(im,ax=ax1)
+                cbar.ax.set_ylabel('Fraction of Interseismic')
+
+            else:
+                if (np.isclose(self.fault._strike,0)) | (np.isclose(self.fault._strike,90)) | (np.isclose(self.fault._strike,180)) | (np.isclose(self.fault._strike,270)) | (np.isclose(self.fault._strike,360)):
+                    im=ax1.imshow(D,origin='lower',extent=(np.min(mx),np.max(mx),np.min(my),np.max(my)),cmap=cmap)
+                    # imshow doesn't work well for anything but a fault with a strike of 0/90/180/270/360
+                else:
+                    im = ax1.scatter(mx,my,c=D.ravel(),cmap=cmap,s=1,zorder=0)
+                cbar=plt.colorbar(im,ax=ax1)
+                cbar.ax.set_ylabel('Total Displacement (m)')
+
+            
         elif type(self.fault)==VerticalFault:            
             FZ = self.fault._FZ # Width (Depth)
             FY = self.fault._FY # Length
@@ -6022,41 +7761,56 @@ class EarthquakeSequence:
             f = np.hstack((fy.reshape((len(fy),1)),fz.reshape((len(fz),1))))
             D = np.zeros(FY.shape)
             
-            f1=plt.figure(figsize=fig1size,layout='tight')
-            f2=plt.figure(figsize=fig2size,layout='tight')
+            f1=plt.figure(figsize=figsize,layout='tight')
             
             sim_time = self.model_time
-            ax1.set_title('Length of Sequence : '+str(np.round(sim_time/1000,2))+' ka')
+            plt.title('Length of Sequence : '+str(np.round(sim_time/1000,2))+' ka')
             
             # Plot ruptures extents
-            ax1=f1.add_subplot(1,1,1)
+            ax1=plt.subplot(1,1,1)
             ax1.set_aspect('equal')
             ax1.set_xlabel('Length (m)')
             ax1.set_ylabel('Depth (m)')
-            
-            ax2=f2.add_subplot(1,1,1)
-            ax2.set_aspect('equal')
-            ax2.set_xlabel('Length (m)')
-            ax2.set_ylabel('Depth (m)')
-                 
+                            
             
             for i in range(self.fault._num_panels):
                 for j in range(self.fault._num_sub_panels):
                     if self.fault._panel_types[i][j]=='A': 
                         xp = [self.fault._fy[i],self.fault._fy[i+1],self.fault._fy[i+1],self.fault._fy[i],self.fault._fy[i]]
                         yp = [self.fault._fz[i,j],self.fault._fz[i,j],self.fault._fz[i,j+1],self.fault._fz[i,j+1],self.fault._fz[i,j]]
-                        ax1.plot(xp,yp,c='b')
-                        ax2.plot(xp,yp,c='b',zorder=2)
+                        ax1.plot(xp,yp,c='b',zorder=2)
+                    elif self.fault._panel_types[i][j]=='AI':
+                        xp = [self.fault._fy[i],self.fault._fy[i+1],self.fault._fy[i+1],self.fault._fy[i],self.fault._fy[i]]
+                        yp = [self.fault._fz[i,j],self.fault._fz[i,j],self.fault._fz[i,j+1],self.fault._fz[i,j+1],self.fault._fz[i,j]]
+                        ax1.plot(xp,yp,c='gray',zorder=2)
+                        if self.fault._slip_rate_function=='boxcar':
+                            d = sim_time * self.fault._slip_rate
+                            # Generate displacements on interseismic section based on slip rate
+                            # The small nudges in the x positions are to avoid overlaps (that don't really exist)
+                            p = path.Path([[xp[0]+0.1,yp[0]],[xp[1]-0.1,yp[1]],[xp[2]-0.1,yp[2]],[xp[3]+0.1,yp[3]],[xp[4]+0.1,yp[4]]])
+                            idx = p.contains_points(f)
+                            IDX = idx.reshape(FZ.shape)
+                            D0 =np.zeros(FZ.shape)
+                            D0[IDX] = d
+                            D += D0
+                        else:
+                            d = sim_time * self.fault._slip_rate_along_fault
+                            # Generate displacements on interseismic section based on slip rate
+                            # The small nudges in the x positions are to avoid overlaps (that don't really exist)
+                            p = path.Path([[xp[0]+0.1,yp[0]],[xp[1]-0.1,yp[1]],[xp[2]-0.1,yp[2]],[xp[3]+0.1,yp[3]],[xp[4]+0.1,yp[4]]])
+                            idx = p.contains_points(f)
+                            IDX = idx.reshape(FZ.shape)
+                            D0 = np.matlib.repmat(d,self.fault._FZ.shape[0],1)
+                            D0[~IDX] = 0.
+                            D += D0
                     elif self.fault._panel_types[i][j]=='C':
                         xp = [self.fault._fy[i],self.fault._fy[i+1],self.fault._fy[i+1],self.fault._fy[i],self.fault._fy[i]]
                         yp = [self.fault._fz[i,j],self.fault._fz[i,j],self.fault._fz[i,j+1],self.fault._fz[i,j+1],self.fault._fz[i,j]]
-                        ax1.plot(xp,yp,c='r')
-                        ax2.plot(xp,yp,c='r',zorder=2)
+                        ax1.plot(xp,yp,c='r',zorder=2)
                     elif self.fault._panel_types[i][j]=='I':
                         xp = [self.fault._fy[i],self.fault._fy[i+1],self.fault._fy[i+1],self.fault._fy[i],self.fault._fy[i]]
                         yp = [self.fault._fz[i,j],self.fault._fz[i,j],self.fault._fz[i,j+1],self.fault._fz[i,j+1],self.fault._fz[i,j]]
-                        ax1.plot(xp,yp,c='k')
-                        ax2.plot(xp,yp,c='k',zorder=2)
+                        ax1.plot(xp,yp,c='k',zorder=2)
                         if self.fault._slip_rate_function=='boxcar':
                             d = sim_time * self.fault._slip_rate
                             # Generate displacements on interseismic section based on slip rate
@@ -6079,12 +7833,9 @@ class EarthquakeSequence:
                             D += D0
                             
                     
-            if plot_rupture_centers:
-                ax1.scatter(self.SubEvents['Center_L'],self.SubEvents['Center_Z'],c='g',s=1)
             for i in range(len(self.SubEvents['Event_ID'])):
                 bx=self.SubEvents['Bound_L'][i,:]
                 by=self.SubEvents['Bound_Z'][i,:]
-                ax1.plot(bx,by,c='g',linewidth=0.25) 
                 
                 # Populate displacement patches on fault
                 # The small nudges in the x positions are to avoid overlaps (that don't really exist)
@@ -6094,22 +7845,401 @@ class EarthquakeSequence:
                 D0 =np.zeros(FY.shape)
                 D0[IDX] = self.SubEvents['Displacement'][i]
                 D += D0
-            
-            im=ax2.imshow(D,origin='lower',extent=(np.min(fy),np.max(fy),np.min(fz),np.max(fz)),cmap=cmap)
-            cbar=plt.colorbar(im,ax=ax2)
-            cbar.ax.set_ylabel('Total Displacement (m)')
+            if plot_as_fraction_of_interseismic:
+                im=ax1.imshow(D/total_slip,origin='lower',extent=(np.min(fy),np.max(fy),np.min(fz),np.max(fz)),cmap=cmap)
+                cbar=plt.colorbar(im,ax=ax1)
+                cbar.ax.set_ylabel('Fraction of Interseismic')
+            else:                
+                im=ax1.imshow(D,origin='lower',extent=(np.min(fy),np.max(fy),np.min(fz),np.max(fz)),cmap=cmap)
+                cbar=plt.colorbar(im,ax=ax1)
+                cbar.ax.set_ylabel('Total Displacement (m)')
             
             ax1.yaxis.set_inverted(True)
             ax1.set_aspect('equal')
             
-            ax2.yaxis.set_inverted(True)
-            ax2.set_aspect('equal')
-            
-            ax2.set_xlim(ax1.get_xlim())
-            ax2.set_ylim(ax1.get_ylim())
             
         if return_handles:
-            return f1,f2
+            return f1
+
+    def plot_rupture_extents(self,plot_rupture_centers=True,return_handles=False,figsize=(10,10)):
+        """
+        Method for visualizing distribution of earthquake rupture boundaries on fault surface.
+
+        Parameters
+        ----------
+        plot_rupture_centers : boolean, optional
+            Flag to turn on the plotting of the centers of individual ruptures
+            as dots. Turning these off by setting this parameter to False can
+            help to declutter the diagram if there are many ruptures.
+            The default is True.
+        return_handles : boolean, optional
+            Flag to return the figure handles of the generated figures. The default
+            is False.
+        figsize : tuple, optional
+            Size of the figure in inches. The default is (10,10).
+
+        Returns
+        -------
+        f1 : figure handle, optional
+            Handle to the produced figure.
+
+        """
+        
+        # Define polygon that outlines LEM domain
+        if type(self.grid)==RasterModelGrid:
+            ext_y=self.grid.extent[0]
+            ext_x=self.grid.extent[1]
+        elif type(self.grid)==HexModelGrid:
+            ext_y = np.max(self.grid.y_of_node)
+            ext_x = np.max(self.grid.x_of_node)
+        
+        if type(self.fault)==DippingFault:            
+            f1=plt.figure(figsize=figsize,layout='tight')
+            
+            sim_time = self.model_time
+            plt.title('Length of Sequence : '+str(np.round(sim_time/1000,2))+' ka')
+            
+            # Plot ruptures extents
+            ax1=plt.subplot(1,1,1)
+            ax1.set_aspect('equal')
+            ax1.set_xlabel('X (m)')
+            ax1.set_ylabel('Y (m)')
+            
+                 
+            ax1.plot([0,ext_x,ext_x,0,0],[0,0,ext_y,ext_y,0],c='k',linestyle=':',linewidth=2,label='LEM Boundary')
+            for i in range(self.fault._num_panels):
+                if self.fault._panel_types!=None:
+                    if self.fault._panel_types[i]=='A':
+                        ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='b',linestyle=':')
+                    elif self.fault._panel_types[i]=='AI':
+                        ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='gray',linestyle=':')
+                    elif self.fault._panel_types[i]=='C':
+                        ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='r',linestyle=':')
+                    elif self.fault._panel_types[i]=='I':
+                        ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='k',linestyle=':')                            
+                else:
+                    ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='k',linestyle=':')  
+                    
+            if plot_rupture_centers:
+                ax1.scatter(self.SubEvents['Center_X'],self.SubEvents['Center_Y'],c='g',s=1)
+            for i in range(len(self.SubEvents['Event_ID'])):
+                bx=self.SubEvents['Bound_X'][i,:]
+                by=self.SubEvents['Bound_Y'][i,:]
+                ax1.plot(bx,by,c='g',linewidth=0.25) 
+        elif type(self.fault)==VerticalFault:            
+            f1=plt.figure(figsize=figsize,layout='tight')
+            
+            sim_time = self.model_time
+            plt.title('Length of Sequence : '+str(np.round(sim_time/1000,2))+' ka')
+            
+            # Plot ruptures extents
+            ax1=plt.subplot(1,1,1)
+            ax1.set_aspect('equal')
+            ax1.set_xlabel('Length (m)')
+            ax1.set_ylabel('Depth (m)')
+                        
+            for i in range(self.fault._num_panels):
+                for j in range(self.fault._num_sub_panels):
+                    if self.fault._panel_types[i][j]=='A': 
+                        xp = [self.fault._fy[i],self.fault._fy[i+1],self.fault._fy[i+1],self.fault._fy[i],self.fault._fy[i]]
+                        yp = [self.fault._fz[i,j],self.fault._fz[i,j],self.fault._fz[i,j+1],self.fault._fz[i,j+1],self.fault._fz[i,j]]
+                        ax1.plot(xp,yp,c='b')
+                    elif self.fault._panel_types[i][j]=='AI':
+                        xp = [self.fault._fy[i],self.fault._fy[i+1],self.fault._fy[i+1],self.fault._fy[i],self.fault._fy[i]]
+                        yp = [self.fault._fz[i,j],self.fault._fz[i,j],self.fault._fz[i,j+1],self.fault._fz[i,j+1],self.fault._fz[i,j]]
+                        ax1.plot(xp,yp,c='gray')
+                    elif self.fault._panel_types[i][j]=='C':
+                        xp = [self.fault._fy[i],self.fault._fy[i+1],self.fault._fy[i+1],self.fault._fy[i],self.fault._fy[i]]
+                        yp = [self.fault._fz[i,j],self.fault._fz[i,j],self.fault._fz[i,j+1],self.fault._fz[i,j+1],self.fault._fz[i,j]]
+                        ax1.plot(xp,yp,c='r')
+                    elif self.fault._panel_types[i][j]=='I':
+                        xp = [self.fault._fy[i],self.fault._fy[i+1],self.fault._fy[i+1],self.fault._fy[i],self.fault._fy[i]]
+                        yp = [self.fault._fz[i,j],self.fault._fz[i,j],self.fault._fz[i,j+1],self.fault._fz[i,j+1],self.fault._fz[i,j]]
+                        ax1.plot(xp,yp,c='k')                            
+                    
+            if plot_rupture_centers:
+                ax1.scatter(self.SubEvents['Center_L'],self.SubEvents['Center_Z'],c='g',s=1)
+            for i in range(len(self.SubEvents['Event_ID'])):
+                bx=self.SubEvents['Bound_L'][i,:]
+                by=self.SubEvents['Bound_Z'][i,:]
+                ax1.plot(bx,by,c='g',linewidth=0.25) 
+            
+            ax1.yaxis.set_inverted(True)
+            ax1.set_aspect('equal')
+            
+        if return_handles:
+            return f1
+
+    # def plot_ruptures(self,plot_rupture_centers=True,cmap='plasma',return_handles=False,fig1size=(10,10),fig2size=(10,10)):
+    #     """
+    #     Method for visualizing distribution of earthquake ruptures. Plot will
+    #     have two subplots, one showing outlines of ruptures and the other showing
+    #     cumulative amounts of slip on the fault plane.
+
+    #     Parameters
+    #     ----------
+    #     plot_rupture_centers : boolean, optional
+    #         Flag to turn on the plotting of the centers of individual ruptures
+    #         as dots. Turning these off by setting this parameter to False can
+    #         help to declutter the diagram if there are many ruptures.
+    #         The default is True.
+    #     cmap : str or colormap, optional
+    #         Expects the name of a valid colormap or a valid colormap object. Sets
+    #         the colormap the cumulative slip plot. The default is 'plasma'.
+    #     return_handles : boolean, optional
+    #         Flag to return the figure handles of the generated figures. The default
+    #         is False.
+
+    #     Returns
+    #     -------
+    #     f1 : figure handle, optional
+    #         Handle to the produced figure.
+
+    #     """
+        
+    #     # Define polygon that outlines LEM domain
+    #     if type(self.grid)==RasterModelGrid:
+    #         ext_y=self.grid.extent[0]
+    #         ext_x=self.grid.extent[1]
+    #     elif type(self.grid)==HexModelGrid:
+    #         ext_y = np.max(self.grid.y_of_node)
+    #         ext_x = np.max(self.grid.x_of_node)
+        
+    #     if type(self.fault)==DippingFault:
+    #         MX = self.fault._MX
+    #         MY = self.fault._MY
+    #         mx = MX.ravel()
+    #         my = MY.ravel()
+    #         m = np.hstack((mx.reshape((len(mx),1)),my.reshape((len(my),1))))
+    #         D = np.zeros(MX.shape)
+            
+    #         f1=plt.figure(figsize=fig1size,layout='tight')
+    #         f2=plt.figure(figsize=fig2size,layout='tight')
+            
+    #         sim_time = self.model_time
+    #         plt.suptitle('Length of Sequence : '+str(np.round(sim_time/1000,2))+' ka')
+            
+    #         # Plot ruptures extents
+    #         ax1=f1.add_subplot(1,1,1)
+    #         ax1.set_aspect('equal')
+    #         ax1.set_xlabel('X (m)')
+    #         ax1.set_ylabel('Y (m)')
+            
+    #         ax2=f2.add_subplot(1,1,1)
+    #         ax2.set_aspect('equal')
+    #         ax2.set_xlabel('X (m)')
+    #         ax2.set_ylabel('Y (m)')
+                 
+    #         ax1.plot([0,ext_x,ext_x,0,0],[0,0,ext_y,ext_y,0],c='k',linestyle=':',linewidth=2,label='LEM Boundary')
+    #         ax2.plot([0,ext_x,ext_x,0,0],[0,0,ext_y,ext_y,0],c='k',linestyle=':',linewidth=2,label='LEM Boundary')
+    #         for i in range(self.fault._num_panels):
+    #             if self.fault._panel_types!=None:
+    #                 if self.fault._panel_types[i]=='A':
+    #                     ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='b',linestyle=':')
+    #                     ax2.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='b',linestyle=':',zorder=1)
+    #                 elif self.fault._panel_types[i]=='AI':
+    #                     ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='gray',linestyle=':')
+    #                     ax2.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='gray',linestyle=':',zorder=1)
+    #                     if self.fault._slip_rate_function == 'boxcar':
+    #                         # Generate displacements on interseismic section based on slip rate
+    #                         d = sim_time * self.fault._slip_rate
+    #                         pbx = self.fault._panel_boundaries[i][0]
+    #                         pby = self.fault._panel_boundaries[i][1]
+    #                         p = path.Path([[pbx[0],pby[0]],[pbx[1],pby[1]],[pbx[2],pby[2]],[pbx[3],pby[3]],[pbx[4],pby[4]]])
+    #                         idx = p.contains_points(m)
+    #                         IDX = idx.reshape(MX.shape)
+    #                         D0 =np.zeros(MX.shape)
+    #                         D0[IDX] = d
+    #                         D += D0 
+    #                     else:
+    #                         # Generate displacements on interseismic section based on slip rate
+    #                         d = sim_time * self.fault._slip_rate_along_fault
+    #                         pbx = self.fault._panel_boundaries[i][0]
+    #                         pby = self.fault._panel_boundaries[i][1]
+    #                         p = path.Path([[pbx[0],pby[0]],[pbx[1],pby[1]],[pbx[2],pby[2]],[pbx[3],pby[3]],[pbx[4],pby[4]]])
+    #                         idx = p.contains_points(m)
+    #                         IDX = idx.reshape(MX.shape)
+    #                         D0 = np.transpose(np.matlib.repmat(d,self.fault._MY.shape[1],1))
+    #                         D0[~IDX] = 0.
+    #                         D += D0
+    #                 elif self.fault._panel_types[i]=='C':
+    #                     ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='r',linestyle=':')
+    #                     ax2.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='r',linestyle=':',zorder=1)
+    #                 elif self.fault._panel_types[i]=='I':
+    #                     ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='k',linestyle=':')
+    #                     ax2.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='k',linestyle=':',zorder=1)
+    #                     if self.fault._slip_rate_function == 'boxcar':
+    #                         # Generate displacements on interseismic section based on slip rate
+    #                         d = sim_time * self.fault._slip_rate
+    #                         pbx = self.fault._panel_boundaries[i][0]
+    #                         pby = self.fault._panel_boundaries[i][1]
+    #                         p = path.Path([[pbx[0],pby[0]],[pbx[1],pby[1]],[pbx[2],pby[2]],[pbx[3],pby[3]],[pbx[4],pby[4]]])
+    #                         idx = p.contains_points(m)
+    #                         IDX = idx.reshape(MX.shape)
+    #                         D0 =np.zeros(MX.shape)
+    #                         D0[IDX] = d
+    #                         D += D0 
+    #                     else:
+    #                         # Generate displacements on interseismic section based on slip rate
+    #                         d = sim_time * self.fault._slip_rate_along_fault
+    #                         pbx = self.fault._panel_boundaries[i][0]
+    #                         pby = self.fault._panel_boundaries[i][1]
+    #                         p = path.Path([[pbx[0],pby[0]],[pbx[1],pby[1]],[pbx[2],pby[2]],[pbx[3],pby[3]],[pbx[4],pby[4]]])
+    #                         idx = p.contains_points(m)
+    #                         IDX = idx.reshape(MX.shape)
+    #                         D0 = np.transpose(np.matlib.repmat(d,self.fault._MY.shape[1],1))
+    #                         D0[~IDX] = 0.
+    #                         D += D0
+                            
+    #             else:
+    #                 ax1.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='k',linestyle=':')  
+    #                 ax2.plot(self.fault._panel_boundaries[i][0],self.fault._panel_boundaries[i][1],c='k',linestyle=':',zorder=1)
+                    
+    #         if plot_rupture_centers:
+    #             ax1.scatter(self.SubEvents['Center_X'],self.SubEvents['Center_Y'],c='g',s=1)
+    #         for i in range(len(self.SubEvents['Event_ID'])):
+    #             bx=self.SubEvents['Bound_X'][i,:]
+    #             by=self.SubEvents['Bound_Y'][i,:]
+    #             ax1.plot(bx,by,c='g',linewidth=0.25) 
+                
+    #             # Populate displacement patches on fault
+    #             p = path.Path([[bx[0],by[0]],[bx[1],by[1]],[bx[2],by[2]],[bx[3],by[3]],[bx[4],by[4]]])
+    #             idx = p.contains_points(m)
+    #             IDX = idx.reshape(MX.shape)
+    #             D0 =np.zeros(MX.shape)
+    #             D0[IDX] = self.SubEvents['Displacement'][i]
+    #             D += D0
+    #         if (np.isclose(self.fault._strike,0)) | (np.isclose(self.fault._strike,90)) | (np.isclose(self.fault._strike,180)) | (np.isclose(self.fault._strike,270)) | (np.isclose(self.fault._strike,360)):
+    #             im=ax2.imshow(D,origin='lower',extent=(np.min(mx),np.max(mx),np.min(my),np.max(my)),cmap=cmap)
+    #             # imshow doesn't work well for anything but a fault with a strike of 0/90/180/270/360
+    #         else:
+    #             im = ax2.scatter(mx,my,c=D.ravel(),cmap=cmap,s=1,zorder=0)
+    #         cbar=plt.colorbar(im,ax=ax2)
+    #         cbar.ax.set_ylabel('Total Displacement (m)')
+            
+    #         ax2.set_xlim(ax1.get_xlim())
+    #         ax2.set_ylim(ax1.get_ylim())
+    #     elif type(self.fault)==VerticalFault:            
+    #         FZ = self.fault._FZ # Width (Depth)
+    #         FY = self.fault._FY # Length
+    #         fz = FZ.ravel()
+    #         fy = FY.ravel()
+    #         f = np.hstack((fy.reshape((len(fy),1)),fz.reshape((len(fz),1))))
+    #         D = np.zeros(FY.shape)
+            
+    #         f1=plt.figure(figsize=fig1size,layout='tight')
+    #         f2=plt.figure(figsize=fig2size,layout='tight')
+            
+    #         sim_time = self.model_time
+    #         plt.suptitle('Length of Sequence : '+str(np.round(sim_time/1000,2))+' ka')
+            
+    #         # Plot ruptures extents
+    #         ax1=f1.add_subplot(1,1,1)
+    #         ax1.set_aspect('equal')
+    #         ax1.set_xlabel('Length (m)')
+    #         ax1.set_ylabel('Depth (m)')
+            
+    #         ax2=f2.add_subplot(1,1,1)
+    #         ax2.set_aspect('equal')
+    #         ax2.set_xlabel('Length (m)')
+    #         ax2.set_ylabel('Depth (m)')
+                 
+            
+    #         for i in range(self.fault._num_panels):
+    #             for j in range(self.fault._num_sub_panels):
+    #                 if self.fault._panel_types[i][j]=='A': 
+    #                     xp = [self.fault._fy[i],self.fault._fy[i+1],self.fault._fy[i+1],self.fault._fy[i],self.fault._fy[i]]
+    #                     yp = [self.fault._fz[i,j],self.fault._fz[i,j],self.fault._fz[i,j+1],self.fault._fz[i,j+1],self.fault._fz[i,j]]
+    #                     ax1.plot(xp,yp,c='b')
+    #                     ax2.plot(xp,yp,c='b',zorder=2)
+    #                 elif self.fault._panel_types[i][j]=='AI':
+    #                     xp = [self.fault._fy[i],self.fault._fy[i+1],self.fault._fy[i+1],self.fault._fy[i],self.fault._fy[i]]
+    #                     yp = [self.fault._fz[i,j],self.fault._fz[i,j],self.fault._fz[i,j+1],self.fault._fz[i,j+1],self.fault._fz[i,j]]
+    #                     ax1.plot(xp,yp,c='gray')
+    #                     ax2.plot(xp,yp,c='gray',zorder=2)
+    #                     if self.fault._slip_rate_function=='boxcar':
+    #                         d = sim_time * self.fault._slip_rate
+    #                         # Generate displacements on interseismic section based on slip rate
+    #                         # The small nudges in the x positions are to avoid overlaps (that don't really exist)
+    #                         p = path.Path([[xp[0]+0.1,yp[0]],[xp[1]-0.1,yp[1]],[xp[2]-0.1,yp[2]],[xp[3]+0.1,yp[3]],[xp[4]+0.1,yp[4]]])
+    #                         idx = p.contains_points(f)
+    #                         IDX = idx.reshape(FZ.shape)
+    #                         D0 =np.zeros(FZ.shape)
+    #                         D0[IDX] = d
+    #                         D += D0
+    #                     else:
+    #                         d = sim_time * self.fault._slip_rate_along_fault
+    #                         # Generate displacements on interseismic section based on slip rate
+    #                         # The small nudges in the x positions are to avoid overlaps (that don't really exist)
+    #                         p = path.Path([[xp[0]+0.1,yp[0]],[xp[1]-0.1,yp[1]],[xp[2]-0.1,yp[2]],[xp[3]+0.1,yp[3]],[xp[4]+0.1,yp[4]]])
+    #                         idx = p.contains_points(f)
+    #                         IDX = idx.reshape(FZ.shape)
+    #                         D0 = np.matlib.repmat(d,self.fault._FZ.shape[0],1)
+    #                         D0[~IDX] = 0.
+    #                         D += D0
+    #                 elif self.fault._panel_types[i][j]=='C':
+    #                     xp = [self.fault._fy[i],self.fault._fy[i+1],self.fault._fy[i+1],self.fault._fy[i],self.fault._fy[i]]
+    #                     yp = [self.fault._fz[i,j],self.fault._fz[i,j],self.fault._fz[i,j+1],self.fault._fz[i,j+1],self.fault._fz[i,j]]
+    #                     ax1.plot(xp,yp,c='r')
+    #                     ax2.plot(xp,yp,c='r',zorder=2)
+    #                 elif self.fault._panel_types[i][j]=='I':
+    #                     xp = [self.fault._fy[i],self.fault._fy[i+1],self.fault._fy[i+1],self.fault._fy[i],self.fault._fy[i]]
+    #                     yp = [self.fault._fz[i,j],self.fault._fz[i,j],self.fault._fz[i,j+1],self.fault._fz[i,j+1],self.fault._fz[i,j]]
+    #                     ax1.plot(xp,yp,c='k')
+    #                     ax2.plot(xp,yp,c='k',zorder=2)
+    #                     if self.fault._slip_rate_function=='boxcar':
+    #                         d = sim_time * self.fault._slip_rate
+    #                         # Generate displacements on interseismic section based on slip rate
+    #                         # The small nudges in the x positions are to avoid overlaps (that don't really exist)
+    #                         p = path.Path([[xp[0]+0.1,yp[0]],[xp[1]-0.1,yp[1]],[xp[2]-0.1,yp[2]],[xp[3]+0.1,yp[3]],[xp[4]+0.1,yp[4]]])
+    #                         idx = p.contains_points(f)
+    #                         IDX = idx.reshape(FZ.shape)
+    #                         D0 =np.zeros(FZ.shape)
+    #                         D0[IDX] = d
+    #                         D += D0
+    #                     else:
+    #                         d = sim_time * self.fault._slip_rate_along_fault
+    #                         # Generate displacements on interseismic section based on slip rate
+    #                         # The small nudges in the x positions are to avoid overlaps (that don't really exist)
+    #                         p = path.Path([[xp[0]+0.1,yp[0]],[xp[1]-0.1,yp[1]],[xp[2]-0.1,yp[2]],[xp[3]+0.1,yp[3]],[xp[4]+0.1,yp[4]]])
+    #                         idx = p.contains_points(f)
+    #                         IDX = idx.reshape(FZ.shape)
+    #                         D0 = np.matlib.repmat(d,self.fault._FZ.shape[0],1)
+    #                         D0[~IDX] = 0.
+    #                         D += D0
+                            
+                    
+    #         if plot_rupture_centers:
+    #             ax1.scatter(self.SubEvents['Center_L'],self.SubEvents['Center_Z'],c='g',s=1)
+    #         for i in range(len(self.SubEvents['Event_ID'])):
+    #             bx=self.SubEvents['Bound_L'][i,:]
+    #             by=self.SubEvents['Bound_Z'][i,:]
+    #             ax1.plot(bx,by,c='g',linewidth=0.25) 
+                
+    #             # Populate displacement patches on fault
+    #             # The small nudges in the x positions are to avoid overlaps (that don't really exist)
+    #             p = path.Path([[bx[0]+0.1,by[0]],[bx[1]-0.1,by[1]],[bx[2]-0.1,by[2]],[bx[3]+0.1,by[3]],[bx[4]+0.1,by[4]]])
+    #             idx = p.contains_points(f)
+    #             IDX = idx.reshape(FY.shape)
+    #             D0 =np.zeros(FY.shape)
+    #             D0[IDX] = self.SubEvents['Displacement'][i]
+    #             D += D0
+            
+    #         im=ax2.imshow(D,origin='lower',extent=(np.min(fy),np.max(fy),np.min(fz),np.max(fz)),cmap=cmap)
+    #         cbar=plt.colorbar(im,ax=ax2)
+    #         cbar.ax.set_ylabel('Total Displacement (m)')
+            
+    #         ax1.yaxis.set_inverted(True)
+    #         ax1.set_aspect('equal')
+            
+    #         ax2.yaxis.set_inverted(True)
+    #         ax2.set_aspect('equal')
+            
+    #         ax2.set_xlim(ax1.get_xlim())
+    #         ax2.set_ylim(ax1.get_ylim())
+            
+    #     if return_handles:
+    #         return f1,f2
         
  
     def plot_moment_release(self,return_handles=False,figsize=(12,5)):
@@ -6145,7 +8275,8 @@ class EarthquakeSequence:
             # Define event size
             M0_char = _eq_magnitude_to_moment(self.fault_Mw_max)
             # Extrapolate rupture details for each earthquake based on scalar seismic moment
-            _,_,A,_,_ = _leonard14_scaling(self.fault._fault_type,M0=M0_char)
+            # _,_,A,_,_ = _leonard14_scaling(self._fault_type,M0=M0_char)
+            _,_,A,_,_ = self._calc_rupture_scaling(M0=M0_char)
             M0_rate = A * self.fault._mu * self.fault._mean_slip_rate * T_cm
         else:
             M0_rate = self.fault._total_area * self.fault._mu * self.fault._mean_slip_rate * T_cm
@@ -6170,7 +8301,35 @@ class EarthquakeSequence:
         if return_handles:
             return f1
 
-    def plot_max_displacement(self,return_handles=False,figsize=(12,5)):
+    def plot_max_displacement(self,return_handles=False,figsize=(12,5),include_mean=False,include_iqr=False):
+        """
+        Method for visualizing the history of displacement within the sequence.
+        Plot will have two subplots, one showing the maximum displacement accumulated
+        on the seismogenic portion of the fault through time compared to the expected 
+        displacement from the slip rate. The other subplot shows the cumulative maximum
+        displacement normalized by the expected cumulative displacement rate. Can also
+        include similar plots of the mean or interquartile range of cumulative displacement.
+        
+        Parameters
+        ----------
+        return_handles : boolean, optional
+            Flag to return the figure handles of the generated figures. The default
+            is False.
+        figsize : tuple, optional
+            Size of the figure in inches of the form (width, height). Default is (12,5)
+        include_mean : boolean, optional
+            Flag to calculate and display the cumulative mean displacement across the
+            seismogenic portion of the fault
+        include_iqr : boolean, optional
+            Flag to calculate and display the cumulative median along with interquartile
+            range across the seismogenic portion of the fault
+
+        Returns
+        -------
+        f1 : figure handle, optional
+            Handle to the produced figure.
+
+        """
         
         # Establish max and average slip rate vectors
         nidx = (~np.isnan(self.Events['Displacement'])) & (self.Events['Cumulative_Time']<=self.model_time)
@@ -6201,14 +8360,33 @@ class EarthquakeSequence:
             # Calculate running maximum sum
             D = np.zeros(xp.shape)
             D_cum = np.zeros(lxp.shape)
+            if include_mean:
+                Dmn_cum = np.zeros(lxp.shape)
+            if include_iqr:
+                D25_cum = np.zeros(lxp.shape)
+                D50_cum = np.zeros(lxp.shape)
+                D75_cum = np.zeros(lxp.shape)
+
             for i in range(len(lxp)):
                 D0 = np.zeros(xp.shape)
                 idx = (xp>=lxp[i]) & (xp<=rxp[i]) & (yp<=lyp[i]) & (yp>=ryp[i])
                 D0[idx]=SE['Displacement'][six][i]
                 D += D0 
                 D_cum[i]=np.max(D)
+                if include_mean:
+                    Dmn_cum[i]=np.mean(D)
+                if include_iqr:
+                    D25_cum[i]=np.percentile(D,25)
+                    D50_cum[i]=np.percentile(D,50)
+                    D75_cum[i]=np.percentile(D,75)
             # Convert to per event
             D_cumsum = np.bincount(SE['Event_ID'][six],weights=D_cum)/np.bincount(SE['Event_ID'][six])
+            if include_mean:
+                Dmn_cumsum = np.bincount(SE['Event_ID'][six],weights=Dmn_cum)/np.bincount(SE['Event_ID'][six])
+            if include_iqr:
+                D25_cumsum = np.bincount(SE['Event_ID'][six],weights=D25_cum)/np.bincount(SE['Event_ID'][six])
+                D50_cumsum = np.bincount(SE['Event_ID'][six],weights=D50_cum)/np.bincount(SE['Event_ID'][six])
+                D75_cumsum = np.bincount(SE['Event_ID'][six],weights=D75_cum)/np.bincount(SE['Event_ID'][six])
                 
             
         
@@ -6227,19 +8405,45 @@ class EarthquakeSequence:
             # Calculate running maximum sum
             D = np.zeros(x.shape)
             D_cum = np.zeros(lx.shape)
+            if include_mean:
+                Dmn_cum = np.zeros(lx.shape)
+            if include_iqr:
+                D25_cum = np.zeros(lx.shape)
+                D50_cum = np.zeros(lx.shape)
+                D75_cum = np.zeros(lx.shape)
+
             for i in range(len(lx)):
                 D0 = np.zeros(x.shape)
                 idx = (x>=lx[i]) & (x<=rx[i]) & (y<=ly[i]) & (y>=ry[i])
                 D0[idx]=SE['Displacement'][six][i]
                 D += D0 
                 D_cum[i]=np.max(D)
+                if include_mean:
+                    Dmn_cum[i]=np.mean(D)
+                if include_iqr:
+                    D25_cum[i]=np.percentile(D,25)
+                    D50_cum[i]=np.percentile(D,50)
+                    D75_cum[i]=np.percentile(D,75)
             # Convert to per event
             D_cumsum = np.bincount(SE['Event_ID'][six],weights=D_cum)/np.bincount(SE['Event_ID'][six])
+            if include_mean:
+                Dmn_cumsum = np.bincount(SE['Event_ID'][six],weights=Dmn_cum)/np.bincount(SE['Event_ID'][six])
+            if include_iqr:
+                D25_cumsum = np.bincount(SE['Event_ID'][six],weights=D25_cum)/np.bincount(SE['Event_ID'][six])
+                D50_cumsum = np.bincount(SE['Event_ID'][six],weights=D50_cum)/np.bincount(SE['Event_ID'][six])
+                D75_cumsum = np.bincount(SE['Event_ID'][six],weights=D75_cum)/np.bincount(SE['Event_ID'][six])
                 
         f1 = plt.figure(figsize=figsize,layout='tight')
         
         plt.subplot(1,2,1)
         plt.plot(T_cm/1000,D_cumsum,c='r',label='Max Coseismic Displacement')
+        if include_mean:
+            plt.plot(T_cm/1000,Dmn_cumsum,c='r',linestyle='--',label='Mean Coseismic Displacement')
+        if include_iqr:
+            plt.plot(T_cm/1000,D25_cumsum,c='orange',linestyle=':',label='Interquartile Range Coseismic Displacement')
+            plt.plot(T_cm/1000,D50_cumsum,c='orange',label='Median Coseismic Displacement')
+            plt.plot(T_cm/1000,D75_cumsum,c='orange',linestyle=':')
+
         if self.fault._slip_rate_function=='boxcar':
             plt.plot(T_cm/1000,max_slip_T,c='k',label='Average Creeping Slip Rate')
         else:
@@ -6252,9 +8456,21 @@ class EarthquakeSequence:
         plt.subplot(1,2,2)
         if self.fault._slip_rate_function=='boxcar':
             plt.plot(T_cm/1000,D_cumsum/max_slip_T,c='r')
+            if include_mean:
+                plt.plot(T_cm/1000,Dmn_cumsum/max_slip_T,c='r',linestyle='--')
+            if include_iqr:
+                plt.plot(T_cm/1000,D50_cumsum/max_slip_T,c='orange')
         else:
             plt.plot(T_cm/1000,D_cumsum/max_slip_T,c='r')
-            plt.plot(T_cm/1000,D_cumsum/mean_slip_T,c='r',linestyle=':')            
+            plt.plot(T_cm/1000,D_cumsum/mean_slip_T,c='r',linestyle=':')
+            if include_mean:
+                plt.plot(T_cm/1000,Dmn_cumsum/max_slip_T,c='r',linestyle='--')
+                plt.plot(T_cm/1000,Dmn_cumsum/mean_slip_T,c='r',linestyle='-.')
+            if include_iqr:
+                plt.plot(T_cm/1000,D50_cumsum/max_slip_T,c='orange')    
+                plt.plot(T_cm/1000,D50_cumsum/mean_slip_T,c='orange',linestyle=':')   
+
+
         plt.axhline(1,c='k')
         plt.xlabel('Time (ka)')
         plt.ylabel('Coseismic/Creeping')
