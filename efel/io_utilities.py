@@ -36,7 +36,7 @@ def save_eq_sequence(eqObj,file_name):
     with open(fname,'wb') as f:
         pickle.dump(eqObj,f)
         
-def load_eq_sequence(file_name,grid=None,current_model_time=None):
+def load_eq_sequence(file_name,grid=None,current_model_time=None,displacement_map=None):
     '''
     Load a saved instance of EarthquakeSequence and stored versions of a fault
     instance and Landlab grid that were used to instantiate the EarthquakeSequence
@@ -54,6 +54,10 @@ def load_eq_sequence(file_name,grid=None,current_model_time=None):
         The new model time to store within the EarthquakeSequence instance if you
         are restarting a model from a previous state, i.e., the model time you 
         wish to start from. The default is None.
+    displacement_map : numpy array, optional
+        If you wish to provided an updated displacement map, produced if "track_displacement"
+        was set to True during instantiation of the fault component. This is primarily
+        provided if you wish to restart a run from a previous run. The default is None.
 
     Returns
     -------
@@ -125,5 +129,9 @@ def load_eq_sequence(file_name,grid=None,current_model_time=None):
     
     if current_model_time!=None:
         eqObj.current_model_time = current_model_time
+
+    if displacement_map!=None:
+        fltObj.displacement_map = displacement_map
+        eqObj.fault.displacement_map = displacement_map
     
     return gridObj,fltObj,eqObj
