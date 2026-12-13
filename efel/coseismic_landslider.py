@@ -559,7 +559,8 @@ class CoseismicLandslider:
     
     
     def __init__(self,grid,eq,gmpe_model='cy08',vs30_method='aw09',
-                 vs30_setting='active_tectonic',F_event=0,F_FABA=0,g=9.81,
+                 vs30_setting='active_tectonic',hypocenter_type='average',
+                 F_event=0,F_FABA=0,g=9.81,
                  store_spectral_accelerations=False,
                  cohesion=1e4,angle_int_frict=45.,
                  rho_r=2700.,rho_w=1000.,w=0,hydraulic_conductivity=500,transmissivity=None,
@@ -569,7 +570,7 @@ class CoseismicLandslider:
                  fraction_fines_LS=0,landslides_return_time=1e5,Mw_min=None,
                  store_LS_dict=False,include_landslide_locations=False,
                  perform_landslides=True,store_event_details=False,
-                 random=False,seed=None):
+                 random=False,seed=1,buffer=0):
         """
         
 
@@ -609,12 +610,31 @@ class CoseismicLandslider:
                     it is strongly suggested that you populate the 'vs__30' grid field before you invoke
                     "run_one_step" of the CoseismicLandlider instance in question, as otherwise this would have the 
                     effect of calculating peak ground acceleration with a V_S30 of 0 everywhere, which will produce
-                    unrelasitic results.
-                Note that either the 'y12' and 'y14' are more computationally intensive and so will slow 
-                run time if chosen. The default is 'aw09'.
+                    unrealisitic results.
+            Note that either the 'y12' and 'y14' are more computationally intensive and so will slow run time if chosen. 
+            The default is 'aw09'.
         vs30_setting : str, optional
             Choice of relationship to use for slope based 'aw09' method for esimating V_S30. Valid choices are
             'active_tectonic' or 'stable_continent'. The default is 'active_tectonic'.
+        hypocenter_type : str, optional
+            Choice of way to define the hypocenter of a given event. The hypocenter location will only effect
+            model behavior if the 'gmpe_model' is set to 'aea16' as the other GMPEs don't consider distances with
+            respect to the hypocenter specfically. There are three possible choices:
+                'average' - The hypocenter location will reflect the area-weighted average center of the
+                    portion of the fault rupture in X, Y, and Z space. If a rupture spans only one fault panel (or
+                    spans panels with nearly equivalent strike and dips), then this will be the same as the 'center'
+                    option described next. However, if a rupture spans multiple dip or strike panels, the hypocenter 
+                    location will be determined by using the area of each ruptured portion of the panels to calculate
+                    a weighted average location. This can mean that the hypocenter location used may not formally
+                    lie on the fault plane. 
+                'center' - The hypocenter X, Y location is the exact center of the rupture plane projected to the surface 
+                    and the Z location is the depth of the fault at this X, Y location. If the rupture plane spans only 
+                    one panel, then this will be equivalent to the 'average' option.
+                'gaussian' - To reflect that hypocenters don't always lie in the center of a rupture patch, this option
+                    will sample from a gaussian distribution of locations within the X, Y locations defined by the rupture
+                    extent. The Z coordinate of the hypocenter will be the depth of the fault at the randomly selected
+                    X, Y location.
+            The default value is 'average'.
         F_event : boolean or str, optional
             If the GMPE model is 'aea16', flag for indicating whether earthquake events should be treated as 
             "interface events", i.e., earthquakes occuring on the subduction thrust (F_event = 0 or F_event=False),
@@ -694,11 +714,15 @@ class CoseismicLandslider:
         Mw_min : float, optional
             Minimum magnitude of earthquake to consider capable of creating a coseismic landslide. If left at
             the default value, all earthquakes within the catalog provided are considered capable of producing
-            coseismic landslides. The default is None.
+            coseismic landslides. This does not imply that all earthquakes will produce landslides, as whether a 
+            particular event generates a landslide or not depends on the event details and the surface propeties.
+            This is parameter is mainly provided to give a speed boost if you wish to have the code skip assessing 
+            whether all earthquakes, regardless of magnitude, can generate earthquakes. The default is None.
         store_LS_dict : boolean, optional
             Flag to initiate the storage of landslide information in a dictionary (True) or not (False). If 
-            set to True, then a dictionary tracking the event id, magnitude, critical sliding nodes, area of landslides,
-            volumes of landslides, and volumes of sediment within each landslide will be stored within the instance.
+            set to True, then a dictionary tracking the event id, event occurrence time, hypocenter locaiton, magnitude, 
+            critical sliding nodes, area of landslides, volumes of landslides, and volumes of sediment within each landslide 
+            will be stored within the instance.
             The default is False.
         include_landslide_locations : boolean, optional
             Flag to include lists of nodes of both the landslide source areas and the landslide runout areas along with
@@ -727,7 +751,7 @@ class CoseismicLandslider:
             at every node being the median calculated value, it will be a stochastically drawn value from a 
             normal distribution based on the median and variance. The default is False.
         seed : int, optional
-            Seed value for the random number generator if random is set to True. The default is None.
+            Seed value for the random number generator if random is set to True. The default is 1.
 
 
         Returns
@@ -743,6 +767,7 @@ class CoseismicLandslider:
         self.gmpe_model = gmpe_model
         self.vs30_method = vs30_method
         self.vs30_setting = vs30_setting
+        self.hypocenter_type = hypocenter_type
         self.F_event = F_event
         self.F_FABA = F_FABA
         self.store_spectral_accelerations = store_spectral_accelerations
@@ -768,6 +793,7 @@ class CoseismicLandslider:
         self.store_event_details = store_event_details
         self.random = random
         self.seed = seed
+        self.buffer = buffer
         
         
         if self._gmpe_model == 'cy08':
@@ -859,7 +885,13 @@ class CoseismicLandslider:
             else:
                 self._area = self.grid.at_node['drainage_area']
             
-            self._rw = grid.add_zeros('relative__wetness',at='node')
+            # Check if a relative wetness field already exists, this would generally only be the case if starting a model from 
+            # a grid that already had the CoseismicLandlider run. If it exists, already, it will be left at whatever values are in the 
+            # field upon instantiation and assign the internal variable. If it doesn't exist, this will create it and populate the field with zeros.
+            if "relative__wetness" not in self.grid.at_node:
+                self._rw = grid.add_zeros('relative__wetness',at='node')
+            else:
+                self._rw = grid.at_node['relative__wetness']
                 
         elif (self.w<0) | (self.w>1):
             raise ValueError('Value provided to relative wetness "w" must be between 0 and 1.')
@@ -876,25 +908,33 @@ class CoseismicLandslider:
         if self.store_LS_dict:
             if self.include_landslide_locations:
                 self.Landslides = {'Event_ID':[],
-                   'Magnitude':[],
-                   'Critical_Nodes':[],
-                   'Landslide_Source_Nodes':[],
-                   'Landslide_Runout_Nodes':[],
-                   'Landslide_Erosion':[],
-                   'Landslide_Deposition':[],
-                   'Areas':[],
-                   'Volumes':[],
-                   'Sed_Volumes':[]}
+                    'Event_Time':[],
+                    'Event_X':[],
+                    'Event_Y':[],
+                    'Event_Z':[],
+                    'Magnitude':[],
+                    'Critical_Nodes':[],
+                    'Landslide_Source_Nodes':[],
+                    'Landslide_Runout_Nodes':[],
+                    'Landslide_Erosion':[],
+                    'Landslide_Deposition':[],
+                    'Areas':[],
+                    'Volumes':[],
+                    'Sed_Volumes':[]}
                 
             else:
                 self.Landslides = {'Event_ID':[],
-                                   'Magnitude':[],
-                                   'Critical_Nodes':[],
-                                   'Areas':[],
-                                   'Volumes':[],
-                                   'Sed_Volumes':[]}
+                                    'Event_Time':[],
+                                    'Event_X':[],
+                                    'Event_Y':[],
+                                    'Event_Z':[],
+                                    'Magnitude':[],
+                                    'Critical_Nodes':[],
+                                    'Areas':[],
+                                    'Volumes':[],
+                                    'Sed_Volumes':[]}
         
-        # If Mw_min is None, set to negative infinity so that all earthquakes will be considered   
+        # If Mw_min is None, set to negative infinity so that all earthquakes in catalog will be considered   
         if self.Mw_min==None:
             self.Mw_min = -np.inf
     
@@ -932,7 +972,230 @@ class CoseismicLandslider:
         elif (new_vs30_method==None):
             # If there is already a 'vs__30' field for some reason and you've set None, enforce that it starts at zero
             self.grid.add_zeros('vs__30',at='node',clobber=True)
+
+    @property 
+    def hypocenter_type(self):
+        return self._hypocenter_type
+
+    @hypocenter_type.setter 
+    def hypocenter_type(self,new_hypocenter_type):
+        if (new_hypocenter_type=='average') | (new_hypocenter_type=='center') | (new_hypocenter_type=='gaussian'):
+            self._hypocenter_type = new_hypocenter_type
+        else:
+            raise ValueError('Argument provided to hypocenter_type must be "average", "center",  or "gaussian"')
+
+    def _calc_Hypocenter_location(self,event_id):
+        '''
+        Calculate the hypocenter location depending on the choice of
+        hypocenter type during instantiation.
+
+        Parameters
+        ----------
+        event_id : int
+            ID number of the event within an earthquake catalog to calculate
+            distances.
+
+        Returns
+        -------
+        hrx : float
+            X coordinate of hypocenter in model coordinates
+        hry : float
+            Y coordinate of hypocenter in model coordinates
+        hrz : float
+            Z coordinate of hypocenter, depth given as a positive number
+
+        '''
+
+        if self.hypocenter_type=='average':
+            if type(self.fault)==DippingFault:
+                # Find event of interest
+                eidx = self.eq.SubEvents['Event_ID']==event_id
+                
+                # Calculate subrupture areas
+                A = self.eq.SubEvents['Length'][eidx] * self.eq.SubEvents['Width'][eidx]
+                # Convert to fractions of the total area for weighting purposes
+                area_fractions = A/np.sum(A)
+                
+                # Grid of xy in model coordinates
+                MX = self.fault._MX
+                MY = self.fault._MY
+                FZ = self.fault._FZ
+                mx = MX.ravel()
+                my = MY.ravel()
+                fz = FZ.ravel()
+                m = np.hstack((mx.reshape((len(mx),1)),my.reshape((len(my),1))))
+
+                # Find event of interest projected surface boundaries
+                bx = self.eq.SubEvents['Bound_X'][eidx]
+                by = self.eq.SubEvents['Bound_Y'][eidx]
+
+                # Generate array to store depths on rupture patch
+                mz = np.zeros(mx.shape)
+                aw = np.zeros(mx.shape) # Area weighting
+                for i in range(len(bx)):
+                    p = path.Path([[bx[i][0],by[i][0]],[bx[i][1],by[i][1]],[bx[i][2],by[i][2]],[bx[i][3],by[i][3]],[bx[i][4],by[i][4]]])
+                    idx = p.contains_points(m)
+                    mz[idx] = fz[idx]
+                    aw[idx] = area_fractions[i]
+                    
+                # Strip any parts of rz that are still zero
+                ridx = mz>0
+                rx = mx[ridx]
+                ry = my[ridx]
+                rz = mz[ridx]
+                aw = aw[ridx]
+                
+                # Area weighted means to approximate hypocenter
+                hrx = np.average(rx,weights=aw)
+                hry = np.average(ry,weights=aw)
+                hrz = np.average(rz,weights=aw)
+
+            elif type(self.fault)==VerticalFault:
+                # Find event of interest
+                eidx = self.eq.SubEvents['Event_ID']==event_id
+                
+                # Calculate subrupture areas
+                A = self.eq.SubEvents['Length'][eidx] * self.eq.SubEvents['Width'][eidx]
+                # Convert to fractions of the total area for weighting purposes
+                area_fractions = A/np.sum(A)
+                
+                # Grid of fault in model coordinates
+                FL = self.fault._FY
+                FZ = self.fault._FZ
+                fl = FL.ravel()
+                fz = FZ.ravel()
+                m = np.hstack((fl.reshape((len(fl),1)),fz.reshape((len(fz),1))))
+                
+                # Find event of interest projected surface boundaries
+                bl = self.eq.SubEvents['Bound_L'][eidx]
+                bz = self.eq.SubEvents['Bound_Z'][eidx]
+
+                # Generate array to store depths on rupture patch
+                mz = np.zeros(fl.shape)
+                ml = np.zeros(fl.shape)
+                aw = np.zeros(fl.shape) # Area weighting
+                for i in range(len(bl)):
+                    p = path.Path([[bl[i][0],bz[i][0]],[bl[i][1],bz[i][1]],[bl[i][2],bz[i][2]],[bl[i][3],bz[i][3]],[bl[i][4],bz[i][4]]])
+                    idx = p.contains_points(m)
+                    ml[idx] = fl[idx]
+                    mz[idx] = fz[idx]
+                    aw[idx] = area_fractions[i]
+                    
+                # Strip any parts of rz that are still zero
+                ridx = mz>0
+                rl = ml[ridx]
+                rz = mz[ridx] 
+                aw = aw[ridx]
+                
+                hrl = np.average(rl,weights=aw)
+                hrz = np.average(rz,weights=aw)
+                # Convert from length to xy
+                [hrx,hry] = self.fault._length_to_xy(hrl)
+
+        elif self.hypocenter_type=='center':
+            if type(self.fault)==DippingFault:
+                # Find event of interest
+                eidx = self.eq.Events['Event_ID']==event_id
+                # Find center of rupture from main event catalog
+                hrx = self.eq.Events['Center_X'][eidx]
+                hry = self.eq.Events['Center_Y'][eidx]
+                # Use on_fault method to find depth
+                hrz = self.fault.on_fault(hrx,hry)
+                hrz = hrz[np.isfinite(hrz)][0]
+            elif type(self.fault)==VerticalFault:
+                # Find event of interest
+                eidx = self.eq.Events['Event_ID']==event_id
+                # Find center of rupture from main event catalog
+                hrx = self.eq.Events['Center_X'][eidx]
+                hry = self.eq.Events['Center_Y'][eidx]
+                # All of the center depths will be the same since it is a vertical fault
+                # so simply grab the depth of the first subevent
+                eidx = self.eq.SubEvents['Event_ID']==event_id
+                hrz = self.eq.SubEvents['Center_Z'][eidx][0]
+
+        elif self.hypocenter_type == 'gaussian':
+            if type(self.fault)==DippingFault:
+                # Find event of interest
+                eidx = self.eq.SubEvents['Event_ID']==event_id
+
+                # Find event of interest projected surface boundaries
+                bx = self.eq.SubEvents['Bound_X'][eidx]
+                by = self.eq.SubEvents['Bound_Y'][eidx]
+
+                # Convert boundaries to fault centered coordinates
+                fbx = (bx * np.cos(np.radians(self.fault.strike[0])) + -by * np.sin(np.radians(self.fault.strike[0])))
+                fby = (bx * np.sin(np.radians(self.fault.strike[0])) + by * np.cos(np.radians(self.fault.strike[0])))
+
+                # Find minimum and maximum
+                fbx_min = fbx.min()
+                fbx_max = fbx.max()
+                fby_min = fby.min()
+                fby_max = fby.max()
+
+                # Sample gaussian distribution twice for the x and y coord
+                rng = np.random.default_rng(seed=event_id)
+                center_unscale = rng.normal(0,1,2)
+                # Define allowable range between the 1% and 99% of the pdf
+                # Check whether the two chosen values fall within this range and resample if necessary
+                x1 = -2.326347874 # Hard code these to avoid calling scipy
+                x99 = 2.326347874
+                in_range = (center_unscale>x1) & (center_unscale<x99)
+                while np.any(~in_range):
+                    center_unscale = rng.normal(0,1,2)
+                    in_range = (center_unscale>x1) & (center_unscale<x99)
+
+                # Shift unscaled random coordinates so the minimum is at 0
+                center_unscale  = center_unscale+x99
+
+                # Convert to fault centered coordinates
+                fx_c = ((fbx_max - fbx_min) * (center_unscale[0] / (x99-x1))) + fbx_min
+                fy_c = ((fby_max - fby_min) * (center_unscale[1] / (x99-x1))) + fby_min
+
+                # Convert back to model coordinates
+                hrx = (fx_c * np.cos(np.radians(self.fault.strike[0])) + fy_c * np.sin(np.radians(self.fault.strike[0])))
+                hry = (-fx_c * np.sin(np.radians(self.fault.strike[0])) + fy_c * np.cos(np.radians(self.fault.strike[0])))
+
+                # Use on_fault method to find depth
+                hrz = self.fault.on_fault(hrx,hry)
+                hrz = hrz[np.isfinite(hrz)][0]
+
+            elif type(self.fault)==VerticalFault:
+                # Find event of interest
+                eidx = self.eq.SubEvents['Event_ID']==event_id
+
+                # Find event of interest projected surface boundaries
+                bl = self.eq.SubEvents['Bound_L'][eidx]
+                bz = self.eq.SubEvents['Bound_Z'][eidx]
+
+                bl_min = bl.min()
+                bl_max = bl.max()
+                bz_min = bz.min()
+                bz_max = bz.max()
+
+                # Sample gaussian distribution twice for the x and y coord
+                rng = np.random.default_rng(seed=event_id)
+                center_unscale = rng.normal(0,1,2)
+                # Define allowable range between the 1% and 99% of the pdf
+                # Check whether the two chosen values fall within this range and resample if necessary
+                x1 = -2.326347874 # Hard code these to avoid calling scipy
+                x99 = 2.326347874
+                in_range = (center_unscale>x1) & (center_unscale<x99)
+                while np.any(~in_range):
+                    center_unscale = rng.normal(0,1,2)
+                    in_range = (center_unscale>x1) & (center_unscale<x99)
+
+                # Shift unscaled random coordinates so the minimum is at 0
+                center_unscale  = center_unscale+x99
+
+                # Convert to fault centered coordinates
+                hrl = ((bl_max - bl_min) * (center_unscale[0] / (x99-x1))) + bl_min
+                hrz = ((bz_max - bz_min) * (center_unscale[1] / (x99-x1))) + bz_min
+
+                # Convert from length to xy
+                [hrx,hry] = self.fault._length_to_xy(hrl)
         
+        return hrx,hry,hrz
+
 
     def _calc_R_Joyner_Boore_distance(self,event_id):
         '''
@@ -1122,20 +1385,16 @@ class CoseismicLandslider:
 
         return R_JB
     
-    def _calc_Z_Hypocenter_distance(self,event_id):
+    def _calc_Z_Hypocenter_distance(self):
         '''
         Calculate the hypocenter depth for an event relative to a
-        zero surface. For DippingFault ruptures, this is the weighted 
-        average of the depths of all ruptured panels. For VerticalFault
-        ruptures, this is identical to the depth of the center of the rupture
-        patch.
+        zero surface. Hypocenter location and resulting depth depends on 
+        "hypocenter_type" parameter.
         
 
         Parameters
         ----------
-        event_id : int
-            ID number of the event within an earthquake catalog to calculate
-            distances.
+
 
         Returns
         -------
@@ -1144,72 +1403,72 @@ class CoseismicLandslider:
 
         '''
 
-        if type(self.fault)==DippingFault:                   
-            # Find event of interest
-            eidx = self.eq.SubEvents['Event_ID']==event_id
-            
-            # Calculate subrupture areas
-            A = self.eq.SubEvents['Length'][eidx] * self.eq.SubEvents['Width'][eidx]
-            # Convert to fractions of the total area for weighting purposes
-            area_fractions = A/np.sum(A)
-            
-            # Grid of xy in model coordinates
-            MX = self.fault._MX
-            MY = self.fault._MY
-            FZ = self.fault._FZ
-            mx = MX.ravel()
-            my = MY.ravel()
-            fz = FZ.ravel()
-            m = np.hstack((mx.reshape((len(mx),1)),my.reshape((len(my),1))))
-            
-            # Find event of interest and the projected surface boundaries
-            eidx = self.eq.SubEvents['Event_ID']==event_id
-            bx = self.eq.SubEvents['Bound_X'][eidx]
-            by = self.eq.SubEvents['Bound_Y'][eidx]
 
-            # Generate array to store depths on rupture patch
-            mz = np.zeros(mx.shape)
-            aw = np.zeros(mx.shape) # Area weighting
-            for i in range(len(bx)):
-                p = path.Path([[bx[i][0],by[i][0]],[bx[i][1],by[i][1]],[bx[i][2],by[i][2]],[bx[i][3],by[i][3]],[bx[i][4],by[i][4]]])
-                idx = p.contains_points(m)
-                mz[idx] = fz[idx]
-                aw[idx] = area_fractions[i]
+        ## OLD
+        # if type(self.fault)==DippingFault:                  
+        #     # Find event of interest
+        #     eidx = self.eq.SubEvents['Event_ID']==event_id
+            
+        #     # Calculate subrupture areas
+        #     A = self.eq.SubEvents['Length'][eidx] * self.eq.SubEvents['Width'][eidx]
+        #     # Convert to fractions of the total area for weighting purposes
+        #     area_fractions = A/np.sum(A)
+            
+        #     # Grid of xy in model coordinates
+        #     MX = self.fault._MX
+        #     MY = self.fault._MY
+        #     FZ = self.fault._FZ
+        #     mx = MX.ravel()
+        #     my = MY.ravel()
+        #     fz = FZ.ravel()
+        #     m = np.hstack((mx.reshape((len(mx),1)),my.reshape((len(my),1))))
+            
+        #     # Find event of interest and the projected surface boundaries
+        #     eidx = self.eq.SubEvents['Event_ID']==event_id
+        #     bx = self.eq.SubEvents['Bound_X'][eidx]
+        #     by = self.eq.SubEvents['Bound_Y'][eidx]
+
+        #     # Generate array to store depths on rupture patch
+        #     mz = np.zeros(mx.shape)
+        #     aw = np.zeros(mx.shape) # Area weighting
+        #     for i in range(len(bx)):
+        #         p = path.Path([[bx[i][0],by[i][0]],[bx[i][1],by[i][1]],[bx[i][2],by[i][2]],[bx[i][3],by[i][3]],[bx[i][4],by[i][4]]])
+        #         idx = p.contains_points(m)
+        #         mz[idx] = fz[idx]
+        #         aw[idx] = area_fractions[i]
                 
-            # Strip any parts of rz that are still zero
-            ridx = mz>0
-            rz = mz[ridx]
-            aw = aw[ridx]
+        #     # Strip any parts of rz that are still zero
+        #     ridx = mz>0
+        #     rz = mz[ridx]
+        #     aw = aw[ridx]
             
-            # Area weighted means to approximate hypocenter depth
-            hrz = np.average(rz,weights=aw)
+        #     # Area weighted means to approximate hypocenter depth
+        #     hrz = np.average(rz,weights=aw)
 
-            # Convert to km
-            Z_HYPO = hrz/1000
+        #     # Convert to km
+        #     Z_HYPO = hrz/1000
             
-        elif type(self.fault)==VerticalFault:
-            # Find event of interest
-            eidx = self.eq.SubEvents['Event_ID']==event_id
-            hrz = self.eq.SubEvents['Center_Z'][eidx][0]
+        # elif type(self.fault)==VerticalFault:
+        #     # Find event of interest
+        #     eidx = self.eq.SubEvents['Event_ID']==event_id
+        #     hrz = self.eq.SubEvents['Center_Z'][eidx][0]
             
-            # Convert to km
-            Z_HYPO = hrz/1000
+        #     # Convert to km
+        #     Z_HYPO = hrz/1000
+
+        
+        Z_HYPO = self.hypocenter_z/1000
         
         return Z_HYPO
         
-    def _calc_R_Hypocenter_distance(self,event_id):
+    def _calc_R_Hypocenter_distance(self):
         '''
         Calculate the hypocenter distance between a node and the hypocenter
-        of a rupture. Hypocenter location reflects weighted average of rupture
-        surface to find an approximate center in X, Y, and Z space. Distance for
-        each node is then distance from this point and the X, Y, and Z coordinate of
-        the node (including topography)
+        of a rupture. Hypocenter location will depend on the choice of "hypocenter_type". 
+        Distance for each node is then distance from this hypocenter point and the X, Y, 
+        and Z coordinate of the node (including topography)
 
-        Parameters
-        ----------
-        event_id : int
-            ID number of the event within an earthquake catalog to calculate
-            distances.
+
 
         Returns
         -------
@@ -1218,127 +1477,132 @@ class CoseismicLandslider:
             distance are in kilometers.
 
         '''
-        
-        if type(self.fault)==DippingFault:                   
-            # Find event of interest
-            eidx = self.eq.SubEvents['Event_ID']==event_id
+        ## OLD
+        # if type(self.fault)==DippingFault:                   
+        #     # Find event of interest
+        #     eidx = self.eq.SubEvents['Event_ID']==event_id
             
-            # Calculate subrupture areas
-            A = self.eq.SubEvents['Length'][eidx] * self.eq.SubEvents['Width'][eidx]
-            # Convert to fractions of the total area for weighting purposes
-            area_fractions = A/np.sum(A)
+        #     # Calculate subrupture areas
+        #     A = self.eq.SubEvents['Length'][eidx] * self.eq.SubEvents['Width'][eidx]
+        #     # Convert to fractions of the total area for weighting purposes
+        #     area_fractions = A/np.sum(A)
             
-            # Grid of xy in model coordinates
-            MX = self.fault._MX
-            MY = self.fault._MY
-            FZ = self.fault._FZ
-            mx = MX.ravel()
-            my = MY.ravel()
-            fz = FZ.ravel()
-            m = np.hstack((mx.reshape((len(mx),1)),my.reshape((len(my),1))))
+        #     # Grid of xy in model coordinates
+        #     MX = self.fault._MX
+        #     MY = self.fault._MY
+        #     FZ = self.fault._FZ
+        #     mx = MX.ravel()
+        #     my = MY.ravel()
+        #     fz = FZ.ravel()
+        #     m = np.hstack((mx.reshape((len(mx),1)),my.reshape((len(my),1))))
             
-            # Find event of interest and the projected surface boundaries
-            eidx = self.eq.SubEvents['Event_ID']==event_id
-            bx = self.eq.SubEvents['Bound_X'][eidx]
-            by = self.eq.SubEvents['Bound_Y'][eidx]
+        #     # Find event of interest and the projected surface boundaries
+        #     eidx = self.eq.SubEvents['Event_ID']==event_id
+        #     bx = self.eq.SubEvents['Bound_X'][eidx]
+        #     by = self.eq.SubEvents['Bound_Y'][eidx]
 
-            # Generate array to store depths on rupture patch
-            mz = np.zeros(mx.shape)
-            aw = np.zeros(mx.shape) # Area weighting
-            for i in range(len(bx)):
-                p = path.Path([[bx[i][0],by[i][0]],[bx[i][1],by[i][1]],[bx[i][2],by[i][2]],[bx[i][3],by[i][3]],[bx[i][4],by[i][4]]])
-                idx = p.contains_points(m)
-                mz[idx] = fz[idx]
-                aw[idx] = area_fractions[i]
+        #     # Generate array to store depths on rupture patch
+        #     mz = np.zeros(mx.shape)
+        #     aw = np.zeros(mx.shape) # Area weighting
+        #     for i in range(len(bx)):
+        #         p = path.Path([[bx[i][0],by[i][0]],[bx[i][1],by[i][1]],[bx[i][2],by[i][2]],[bx[i][3],by[i][3]],[bx[i][4],by[i][4]]])
+        #         idx = p.contains_points(m)
+        #         mz[idx] = fz[idx]
+        #         aw[idx] = area_fractions[i]
                 
-            # Strip any parts of rz that are still zero
-            ridx = mz>0
-            rx = mx[ridx]
-            ry = my[ridx]
-            rz = -1*mz[ridx] # Convert to depths
-            aw = aw[ridx]
+        #     # Strip any parts of rz that are still zero
+        #     ridx = mz>0
+        #     rx = mx[ridx]
+        #     ry = my[ridx]
+        #     rz = -1*mz[ridx] # Convert to depths
+        #     aw = aw[ridx]
             
-            # Area weighted means to approximate hypocenter
-            hrx = np.average(rx,weights=aw)
-            hry = np.average(ry,weights=aw)
-            hrz = np.average(rz,weights=aw)
+        #     # Area weighted means to approximate hypocenter
+        #     hrx = np.average(rx,weights=aw)
+        #     hry = np.average(ry,weights=aw)
+        #     hrz = np.average(rz,weights=aw)
 
-            # Generate xyz coords of nodes
-            z = self.grid.at_node['topographic__elevation']
-            xyz = np.hstack((self.grid.xy_of_node,z.reshape(len(z),1)))
-            hrxyz = np.array([hrx,hry,hrz]).reshape(1,3)
-            R_HYPO = cdist(xyz,hrxyz,'euclidean')
+        #     # Generate xyz coords of nodes
+        #     z = self.grid.at_node['topographic__elevation']
+        #     xyz = np.hstack((self.grid.xy_of_node,z.reshape(len(z),1)))
+        #     hrxyz = np.array([hrx,hry,hrz]).reshape(1,3)
+        #     R_HYPO = cdist(xyz,hrxyz,'euclidean')
             
-            # Convert R_HYPO to kilometers as allt he GMPE models expect distances in km
-            R_HYPO = (R_HYPO/1000).ravel()
+        #     # Convert R_HYPO to kilometers as allt he GMPE models expect distances in km
+        #     R_HYPO = (R_HYPO/1000).ravel()
         
-            # plt.figure()
-            # self.grid.at_node['rhypo']=R_HYPO
-            # self.grid.imshow('rhypo')
-            # for i in range(len(bx)):
-            #     plt.plot(bx[i],by[i])
-            # plt.scatter(hrx,hry)
+        #     # plt.figure()
+        #     # self.grid.at_node['rhypo']=R_HYPO
+        #     # self.grid.imshow('rhypo')
+        #     # for i in range(len(bx)):
+        #     #     plt.plot(bx[i],by[i])
+        #     # plt.scatter(hrx,hry)
             
-        elif type(self.fault)==VerticalFault:
-            # Find event of interest
-            eidx = self.eq.SubEvents['Event_ID']==event_id
+        # elif type(self.fault)==VerticalFault:
+        #     # Find event of interest
+        #     eidx = self.eq.SubEvents['Event_ID']==event_id
             
-            # Calculate subrupture areas
-            A = self.eq.SubEvents['Length'][eidx] * self.eq.SubEvents['Width'][eidx]
-            # Convert to fractions of the total area for weighting purposes
-            area_fractions = A/np.sum(A)
+        #     # Calculate subrupture areas
+        #     A = self.eq.SubEvents['Length'][eidx] * self.eq.SubEvents['Width'][eidx]
+        #     # Convert to fractions of the total area for weighting purposes
+        #     area_fractions = A/np.sum(A)
             
-            # Grid of fault in model coordinates
-            FL = self.fault._FY
-            FZ = self.fault._FZ
-            fl = FL.ravel()
-            fz = FZ.ravel()
-            m = np.hstack((fl.reshape((len(fl),1)),fz.reshape((len(fz),1))))
+        #     # Grid of fault in model coordinates
+        #     FL = self.fault._FY
+        #     FZ = self.fault._FZ
+        #     fl = FL.ravel()
+        #     fz = FZ.ravel()
+        #     m = np.hstack((fl.reshape((len(fl),1)),fz.reshape((len(fz),1))))
             
-            # Find event of interest and the projected surface boundaries
-            eidx = self.eq.SubEvents['Event_ID']==event_id
-            bl = self.eq.SubEvents['Bound_L'][eidx]
-            bz = self.eq.SubEvents['Bound_Z'][eidx]
+        #     # Find event of interest and the projected surface boundaries
+        #     eidx = self.eq.SubEvents['Event_ID']==event_id
+        #     bl = self.eq.SubEvents['Bound_L'][eidx]
+        #     bz = self.eq.SubEvents['Bound_Z'][eidx]
 
-            # Generate array to store depths on rupture patch
-            mz = np.zeros(fl.shape)
-            ml = np.zeros(fl.shape)
-            aw = np.zeros(fl.shape) # Area weighting
-            for i in range(len(bl)):
-                p = path.Path([[bl[i][0],bz[i][0]],[bl[i][1],bz[i][1]],[bl[i][2],bz[i][2]],[bl[i][3],bz[i][3]],[bl[i][4],bz[i][4]]])
-                idx = p.contains_points(m)
-                ml[idx] = fl[idx]
-                mz[idx] = fz[idx]
-                aw[idx] = area_fractions[i]
+        #     # Generate array to store depths on rupture patch
+        #     mz = np.zeros(fl.shape)
+        #     ml = np.zeros(fl.shape)
+        #     aw = np.zeros(fl.shape) # Area weighting
+        #     for i in range(len(bl)):
+        #         p = path.Path([[bl[i][0],bz[i][0]],[bl[i][1],bz[i][1]],[bl[i][2],bz[i][2]],[bl[i][3],bz[i][3]],[bl[i][4],bz[i][4]]])
+        #         idx = p.contains_points(m)
+        #         ml[idx] = fl[idx]
+        #         mz[idx] = fz[idx]
+        #         aw[idx] = area_fractions[i]
                 
-            # Strip any parts of rz that are still zero
-            ridx = mz>0
-            rl = ml[ridx]
-            rz = -1*mz[ridx] # Convert to depths
-            aw = aw[ridx]
+        #     # Strip any parts of rz that are still zero
+        #     ridx = mz>0
+        #     rl = ml[ridx]
+        #     rz = -1*mz[ridx] # Convert to depths
+        #     aw = aw[ridx]
             
-            hrl = np.average(rl,weights=aw)
-            hrz = np.average(rz,weights=aw)
-            # Convert from length to xy
-            [hrx,hry] = self.fault._length_to_xy(hrl)
+        #     hrl = np.average(rl,weights=aw)
+        #     hrz = np.average(rz,weights=aw)
+        #     # Convert from length to xy
+        #     [hrx,hry] = self.fault._length_to_xy(hrl)
             
-            # Generate xyz coords of nodes
-            z = self.grid.at_node['topographic__elevation']
-            xyz = np.hstack((self.grid.xy_of_node,z.reshape(len(z),1)))
-            hrxyz = np.array([hrx,hry,hrz]).reshape(1,3)
-            R_HYPO = cdist(xyz,hrxyz,'euclidean')
+        #     # Generate xyz coords of nodes
+        #     z = self.grid.at_node['topographic__elevation']
+        #     xyz = np.hstack((self.grid.xy_of_node,z.reshape(len(z),1)))
+        #     hrxyz = np.array([hrx,hry,hrz]).reshape(1,3)
+        #     R_HYPO = cdist(xyz,hrxyz,'euclidean')
             
-            # Convert R_HYPO to kilometers as allt he GMPE models expect distances in km
-            R_HYPO = (R_HYPO/1000).ravel()
-            
-            # plt.figure()
-            # self.grid.at_node['rhypo']=R_HYPO
-            # self.grid.imshow('rhypo')
-            # bx = self.eq.SubEvents['Bound_X'][eidx]
-            # by = self.eq.SubEvents['Bound_Y'][eidx]
-            # for i in range(len(bx)):
-            #     plt.plot(bx[i],by[i])
-            # plt.scatter(hrx,hry,c='r')
+        #     # Convert R_HYPO to kilometers as allt he GMPE models expect distances in km
+        #     R_HYPO = (R_HYPO/1000).ravel()
+        
+
+ 
+        # Convert to a negative depth relative to positive topography
+        hrz = -1 * self.hypocenter_z
+
+        # Generate xyz coords of nodes
+        z = self.grid.at_node['topographic__elevation']
+        xyz = np.hstack((self.grid.xy_of_node,z.reshape(len(z),1)))
+        hrxyz = np.array([self.hypocenter_x,self.hypocenter_y,hrz]).reshape(1,3)
+        R_HYPO = cdist(xyz,hrxyz,'euclidean')
+        
+        # Convert R_HYPO to kilometers as all the GMPE models expect distances in km
+        R_HYPO = (R_HYPO/1000).ravel()    
             
         return R_HYPO
     
@@ -1402,11 +1666,6 @@ class CoseismicLandslider:
             # Convert R_RUP to kilometers as allt he GMPE models expect distances in km
             R_RUP = R_RUP/1000
             
-            # plt.figure()
-            # self.grid.at_node['rrup']=R_RUP
-            # self.grid.imshow('rrup')
-            # for i in range(len(bx)):
-            #     plt.plot(bx[i],by[i])
             
         elif type(self.fault)==VerticalFault:
             
@@ -1512,12 +1771,6 @@ class CoseismicLandslider:
             R_X = xp
             # Convert R_X to kilometers as allt he GMPE models expect distances in km
             R_X = R_X/1000
-
-            # plt.figure()
-            # self.grid.at_node['rx']=R_X
-            # self.grid.imshow('rx',cmap='terrain',symmetric_cbar=True)
-            # for i in range(len(bx)):
-            #     plt.plot(bx[i],by[i])
             
         elif type(self.fault)==VerticalFault:
             # R_X is effectively undefined for a vertical fault, so return a grid of -1
@@ -1736,6 +1989,12 @@ class CoseismicLandslider:
         None.
 
         '''
+
+        # Determine and store hypocenter location
+        hrx,hry,hrz = self._calc_Hypocenter_location(event_id)
+        self.hypocenter_x = hrx 
+        self.hypocenter_y = hry 
+        self.hypocenter_z = hrz
         
         if self._gmpe_model == 'cy08':
             # Calculate distances
@@ -1779,8 +2038,8 @@ class CoseismicLandslider:
         elif self._gmpe_model == 'aea16':
             # Calculate distances
             R_RUP = self._calc_R_Rupture_distance(event_id)
-            R_HYPO = self._calc_R_Hypocenter_distance(event_id)
-            Z_HYPO = self._calc_Z_Hypocenter_distance(event_id)
+            R_HYPO = self._calc_R_Hypocenter_distance()
+            Z_HYPO = self._calc_Z_Hypocenter_distance()
             # Calculate V_S30
             if not(self.vs30_method==None):
                 self._calc_vs30()
@@ -2794,7 +3053,7 @@ class CoseismicLandslider:
         term1 = np.power(1-ac_amax,2.335,where=np.logical_and(ac_amax>0,ac_amax<1),out=np.zeros_like(pga))
         term2 = np.power(ac_amax,-1.478,where=np.logical_and(ac_amax>0,ac_amax<1),out=np.zeros_like(pga))
         inner = term1 * term2
-        logDN = -0.2710 + 0.424*M + np.log10(inner, where=inner>0,out=np.zeros_like(pga))
+        logDN = -2.71 + 0.424*M + np.log10(inner, where=inner>0,out=np.zeros_like(pga))
         DN = 10**logDN
         DN[ac_amax>1] = 0
         
@@ -2847,6 +3106,8 @@ class CoseismicLandslider:
                     
 
         for i in range(len(eto)):
+            # Extract time
+            Tm = self.eq.Events['Cumulative_Time'][self.eq.Events['Event_ID']==eto[i]]
             # Check to see if event magnitude exceeds minimum, if defined
             Mw = self.eq.Events['Magnitude'][self.eq.Events['Event_ID']==eto[i]]
             if (Mw>=self.Mw_min) | (self.Mw_min==None):
@@ -2868,7 +3129,13 @@ class CoseismicLandslider:
                     ix = np.unique(self.grid.at_node["flow__receiver_node"][np.where(sliding_nodes)])
                     # Remove any nodes that are on the boundary
                     ix = ix[~self.grid.node_is_boundary(ix)]
-                        
+
+                    # If a non-zero buffer distance is provided, apply
+                    if (self.buffer>0) & (ix.shape[0]>0):
+                        crit_nodes_within = (self.grid.x_of_node[ix] > self.grid.x_of_node.min()+self.buffer) & (self.grid.x_of_node[ix] < self.grid.x_of_node.max()-self.buffer) & (self.grid.y_of_node[ix] > self.grid.y_of_node.min()+self.buffer) & (self.grid.y_of_node[ix] < self.grid.y_of_node.max()-self.buffer)
+                        ix = ix[crit_nodes_within]
+
+
                     if ix.shape[0]>0:
                         # Set as critical nodes within the internal bedrock landslider 
                         # instance
@@ -2887,6 +3154,10 @@ class CoseismicLandslider:
                         # Generate an empty dictionary for storage if initiated
                         if self.store_LS_dict:
                             self.Landslides['Event_ID'].append(eto[i])
+                            self.Landslides['Event_Time'].append(Tm)
+                            self.Landslides['Event_X'].append(self.hypocenter_x)
+                            self.Landslides['Event_Y'].append(self.hypocenter_y)
+                            self.Landslides['Event_Z'].append(self.hypocenter_z)
                             self.Landslides['Magnitude'].append(Mw)
                             self.Landslides['Critical_Nodes'].append(ix)
                             self.Landslides['Areas'].append(np.array(self.hy.landslides_size) * self.grid.dx**2)
