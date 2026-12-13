@@ -20,13 +20,15 @@ from landlab.components import (PriorityFloodFlowRouter,
 from landlab.io.native_landlab import save_grid, load_grid
 
 if __name__ == '__main__':
+    out_loc = '/Users/aforte/Documents/landlab_okada/thrust1/variable_rerun/'
+    
     # Load starting landscape
     rmg = load_grid('example_runs/initial_grids/dip_slip_initial_topography.grid')
 
     # Define time parameters
     model_time=1500000
     save_int = 2500
-    dt=5
+    dt=10
     seed=50
 
     # Instantiate erosional and flow routing landlab components
@@ -50,11 +52,11 @@ if __name__ == '__main__':
     dflt = DippingFault(rmg,fields_to_advect=fields_to_advect,tip_location=tip_location,
                          length=length,width=width,strike=strike,dip=dip,
                          ss_rate=ss_rate,ds_rate=ds_rate,seismogenic_zone=seismogenic_zone,
-                         topographic_correction=True)
+                         topographic_correction=True,track_displacement=True)
 
-    eq = EarthquakeSequence(rmg,dflt,parallel=True,num_cores=6)
+    eq = EarthquakeSequence(rmg,dflt,parallel=True,num_cores=6,num_events_for_parallel=8)
     eq.generate_variable_mag_eq_sequence(model_time,dt,seed=seed,Mw_min=5)
-    save_eq_sequence(eq,'earthquake_sequence')
+    save_eq_sequence(eq,out_loc+'earthquake_sequence')
 
 
     for t in tqdm(range(0,model_time+dt,dt)):
@@ -77,7 +79,11 @@ if __name__ == '__main__':
         eq.run_one_step(dt)
         
         if (np.mod(t,save_int)==0):
-            save_grid(rmg,'ts_'+str(t))
+            save_grid(rmg,out_loc+'ts_'+str(t))
+            
+            with open(out_loc+'ts_'+str(t)+'_disp.npy','wb') as f:
+                np.save(f,eq.displacement_map)
+            
     
     
     
