@@ -298,10 +298,11 @@ class DippingFault:
                  panel_types=None,  
                  fault_dx=100,
                  seismogenic_zone=[1000,5000],
+                 creep_above_seismogenic=False,
+                 track_displacement=False,
                  slip_rate_function='boxcar',
                  fraction_blunt=0.5,
                  along_fault_segments=11,
-                 fault_type='Interplate_DS',
                  topographic_correction=False,
                  parallel=False,num_cores=None):
         """
@@ -345,8 +346,9 @@ class DippingFault:
             value
         panel_types : str or list of str, optional
             Behavior of each fault panel, valid entries are "A" indicating the
-            panel should be treated as above the seismogenic zone, "C" indicating
-            the panel should be treated as within the seismogenic zone, or "I"
+            panel should be treated as above the seismogenic zone and not allow interseismic creep,
+            "AI" indicating the panel should be treated as above the seismogenic zone and allow interseismic
+            creep, "C" indicating the panel should be treated as within the seismogenic zone, or "I"
             indicating that the panel should be treated as below the seismogenic zone.
             Panels above the seismogenic zone can fail during earthquakes, but earthquakes cannot
             nucleate within them. Earthquakes can nucleate within the seismogenic zone
@@ -366,6 +368,18 @@ class DippingFault:
             The top and bottom of the seismogenic zone given as positive depths.
             This value is effectively ignored if panel behaviors are defined by 
             "panel_types" (m) The default is [1000,5000].
+        creep_above_seismogenic : boolean, optional
+            If false (default), any portion of the fault that lies above the seismogenic zone will not 
+            creep and can can only slip from portions of earthquake ruptures that extend into this portion of
+            the fault. If true, any portion of the fault that lies above the seismogenic zone will creep similar to
+            sections of the fault below the seismogenic zone. This parameter is ignored if panel behavior is set directly
+            by providing an entry to "panel_types".
+        track_displacement : boolean, optional
+            Flag to build a map of accumulated displacement on the fault plane during a model run. This can be useful if you wish 
+            to output details of the displacement during a run. If set to true, an object named "displacement_map" will be stored
+            in the instantiated Fault object. This will be an array of accumulated displacements on the fault plane
+            where the positions are tied to the gridded fault surface stored within the Fault object. This is updated during a call to
+            "run_one_step" for both a Fault object and associated EarthquakeSequence object.
         slip_rate_function : str, optional
             Function that defines how the slip rate varies as a function of fault length,
             options are:
@@ -413,13 +427,6 @@ class DippingFault:
             but will increase in computation time. This can be an even or odd number, but odd numbers tend
             to produce more smoothly varying approximations.
             The default value is 11.
-        fault_type : str, optional
-            The type of fault for earthquake scaling relationships. Valid values arguments are:
-                "Interplate_DS"  - interplate dip-slip fault,
-                "SCR_DS" - stable continental region dip-slip fault,
-                "Interplate_SS" - interplate strike-slip fault,
-                "SCR_SS" - stable continental region strike-slip fault.
-            The default is 'Interplate_DS'.
         topographic_correction : boolean, optional
             If False (default), uplift and advection velocities used to deform the surface will
             be calculated at a "zero surface" regardless of the actual topography. If set to True
@@ -490,11 +497,12 @@ class DippingFault:
         self.ds = ds_rate
         self.bu = u_rate
         self.seismogenic_zone = seismogenic_zone
+        self.creep_above_seismogenic = creep_above_seismogenic
+        self.track_displacement = track_displacement
         self.slip_rate_function = slip_rate_function
         self.fraction_blunt = fraction_blunt
         self.along_fault_segments = along_fault_segments
         self.panel_types = panel_types
-        self.fault_type = fault_type
         self.parallel = parallel
         self.num_cores = num_cores
 
@@ -554,6 +562,18 @@ class DippingFault:
         self._calc_fault_surface()
         self._generate_ok_grid()
         self._establish_advection_and_uplift()
+
+        # Build empty displacement associated arrays if track_displacement is turned on
+        if self.track_displacement:
+            MX = self._MX
+            MY = self._MY
+            mx = MX.ravel()
+            my = MY.ravel()
+            m = np.hstack((mx.reshape((len(mx),1)),my.reshape((len(my),1))))
+            D = np.zeros(MX.shape)
+            self.displacement_map = D 
+            self.fault_grid_xy = m
+
   
     @property
     def length(self):
@@ -744,7 +764,7 @@ class DippingFault:
     
     @panel_types.setter
     def panel_types(self,new_panel_types):
-        allowed_elements = {'A','C','I'}
+        allowed_elements = {'A','AI','C','I'}
         if new_panel_types==None:
             # Calculate  and store temporary number of panels
             self._num_panels=len(self.width)
@@ -756,22 +776,8 @@ class DippingFault:
         elif all(item in allowed_elements for item in new_panel_types):
             self._panel_types = new_panel_types
         else:
-            raise ValueError('Entries provided to "panel_types" must only be "A", "C", or "I"')
+            raise ValueError('Entries provided to "panel_types" must only be "A", "AI", "C", or "I"')
             
-    @property
-    def fault_type(self):
-        """
-        String defining the type of fault
-
-        """
-        return self._fault_type
-    
-    @fault_type.setter
-    def fault_type(self,new_fault_type):
-        if (new_fault_type=='Interplate_DS') | (new_fault_type=='Interplate_SS') | (new_fault_type=='SCR_DS') | (new_fault_type=='SCR_SS'):
-            self._fault_type = new_fault_type
-        else:
-            raise ValueError('Entry provided for "fault_type" must be "Interplate_DS", "Interplate_SS", "SCR_DS", or "SCR_SS"')
         
     @property
     def seismogenic_zone(self):
@@ -886,14 +892,12 @@ class DippingFault:
         self._fz=np.concat(([self._z_tops[0]],self._z_tops[0]+np.cumsum(self._width_v)),axis=0)
         
         # Calculate the total area of the fault that can experience rupture, this
-        # includes panel areas that are considered above ("A") the seismogenic depth
-        # and within ("C") the seismogenic depth.
+        # includes only panel areas that are within ("C") the seismogenic depth, i.e., can 
+        # host earthquakes.
         if self._panel_types!=None:
             total_area=[]
             total_width=[]
             for i in range(self._num_panels):
-                # if (self._panel_types[i]=='A') | (self._panel_types[i]=='C'):
-                #     total_area.append(self._panel_areas[i])
                 if self._panel_types[i]=='C':
                     total_area.append(self._panel_areas[i])
                     total_width.append(self._panel_areas[i]/self._length)
@@ -1049,7 +1053,7 @@ class DippingFault:
         ile = []
         idi = []
         for i in range(self._num_panels):
-            if self._panel_types[i]=='I':
+            if (self._panel_types[i]=='I') | (self._panel_types[i]=='AI'):
                 # Center of individual patches in fault centered coordinates along dip
                 cfx = (self._fx[i+1] + self._fx[i])/2 
                 for j in range(self._along_fault_segments):
@@ -1238,7 +1242,10 @@ class DippingFault:
             fz1 = self._fz[i+1] # Depth at bottom of panel
             if (fz1 < usz):
                 # Existing panel is completely above seismogenic zone
-                panel_types.append('A')
+                if self.creep_above_seismogenic:
+                    panel_types.append('AI')
+                else:
+                    panel_types.append('A')
                 new_widths.append(self._width[i])
                 new_dips.append(self._dip[i])
             elif (fz0 > usz) & (fz1 < lsz):
@@ -1256,7 +1263,10 @@ class DippingFault:
                     # Panel to be split between A and C
                     w1 = (usz-fz0)/np.sin(np.radians(self._dip[i]))
                     new_widths.append(w1)
-                    panel_types.append('A')
+                    if self.creep_above_seismogenic:
+                        panel_types.append('AI')
+                    else:
+                        panel_types.append('A')
                     new_dips.append(self._dip[i])
                     w2 = (fz1 - usz)/np.sin(np.radians(self._dip[i]))
                     new_widths.append(w2)
@@ -1276,7 +1286,10 @@ class DippingFault:
                     # Panel to be split between A, C, and I
                     w1 = (usz-fz0)/np.sin(np.radians(self._dip[i]))
                     new_widths.append(w1)
-                    panel_types.append('A')
+                    if self.creep_above_seismogenic:
+                        panel_types.append('AI')
+                    else:
+                        panel_types.append('A')
                     new_dips.append(self._dip[i])
                     w2 = (lsz - usz)/np.sin(np.radians(self._dip[i]))
                     new_widths.append(w2)
@@ -1309,7 +1322,7 @@ class DippingFault:
             if self._slip_rate_function=='boxcar':
                 vx=[]; vy=[]; vz=[];
                 for i in range(self._num_panels):
-                    if self._panel_types[i]=='I':
+                    if (self._panel_types[i]=='I') | (self._panel_types[i]=='AI'):
                         vx0,vy0,vz0=_ok(self._xs,self._ys,self._zs,self._xc[i],self._yc[i],self._zc[i],
                                         self.length[0],self.width[i],self.dip[i],
                                         self.strike[0],self.ss[0],self.ds[0],0,self._mu,self._nu)
@@ -1380,7 +1393,7 @@ class DippingFault:
             if self._slip_rate_function=='boxcar':
                 vx=[]; vy=[]; vz=[];
                 for i in range(self._num_panels):
-                    if self._panel_types[i]=='I':
+                    if (self._panel_types[i]=='I') | (self._panel_types[i]=='AI'):
                         vx0,vy0,vz0=_ok_topo(self._xs,self._ys,self._zs,self._xc[i],self._yc[i],self._zc[i],
                                                  self.length[0],self.width[i],self.dip[i],
                                                  self.strike[0],self.ss[0],self.ds[0],0,self._mu,self._nu,zl)
@@ -1514,6 +1527,9 @@ class DippingFault:
                 if self._panel_types[i]=='A':
                     ax1.plot(self._panel_boundaries[i][0],self._panel_boundaries[i][1],c='b')
                     ax1.scatter(self._xc[i],self._yc[i],s=50,c='b')
+                elif self._panel_types[i]=='AI':
+                    ax1.plot(self._panel_boundaries[i][0],self._panel_boundaries[i][1],c='gray')
+                    ax1.scatter(self._xc[i],self._yc[i],s=50,c='gray')
                 elif self._panel_types[i]=='C':
                     ax1.plot(self._panel_boundaries[i][0],self._panel_boundaries[i][1],c='r')
                     ax1.scatter(self._xc[i],self._yc[i],s=50,c='r')
@@ -1539,6 +1555,7 @@ class DippingFault:
         f2=plt.figure(figsize=fig2size,layout='tight')
         ax2=f2.add_subplot(1,1,1)
         A_count = 0
+        AI_count = 0
         C_count = 0 
         I_count = 0
         for i in range(self._num_panels):
@@ -1549,6 +1566,12 @@ class DippingFault:
                         A_count += 1
                     else:
                         ax2.plot(self._fx[i:i+2],self._fz[i:i+2],c='b')
+                elif self.panel_types[i]=='AI':
+                    if AI_count == 0:
+                        ax2.plot(self._fx[i:i+2],self._fz[i:i+2],c='gray',label='Above Seismogenic Creeping')
+                        AI_count += 1
+                    else:
+                        ax2.plot(self._fx[i:i+2],self._fz[i:i+2],c='gray')
                 elif self.panel_types[i]=='C':
                     if C_count == 0:
                         ax2.plot(self._fx[i:i+2],self._fz[i:i+2],c='r',label='Within Seismogenic')
@@ -1776,6 +1799,56 @@ class DippingFault:
         self._ty_disp[self.grid.core_nodes] += y_comp[self.grid.core_nodes]*dt
         self._tz_disp[self.grid.core_nodes] += self._bu*dt
         self._tz_disp[self.grid.core_nodes] += self._u[self.grid.core_nodes]*dt
+
+        if self.track_displacement:
+            for i in range(self._num_panels):
+                if self._panel_types!=None:
+                    if self._panel_types[i]=='AI':
+                        if self._slip_rate_function == 'boxcar':
+                            # Generate displacements on interseismic section based on slip rate
+                            d = dt * self._slip_rate
+                            pbx = self._panel_boundaries[i][0]
+                            pby = self._panel_boundaries[i][1]
+                            p = path.Path([[pbx[0],pby[0]],[pbx[1],pby[1]],[pbx[2],pby[2]],[pbx[3],pby[3]],[pbx[4],pby[4]]])
+                            idx = p.contains_points(self.fault_grid_xy)
+                            IDX = idx.reshape(self._MX.shape)
+                            D0 =np.zeros(self._MX.shape)
+                            D0[IDX] = d
+                            self.displacement_map += D0 
+                        else:
+                            # Generate displacements on interseismic section based on slip rate
+                            d = dt * self._slip_rate_along_fault
+                            pbx = self._panel_boundaries[i][0]
+                            pby = self._panel_boundaries[i][1]
+                            p = path.Path([[pbx[0],pby[0]],[pbx[1],pby[1]],[pbx[2],pby[2]],[pbx[3],pby[3]],[pbx[4],pby[4]]])
+                            idx = p.contains_points(self.fault_grid_xy)
+                            IDX = idx.reshape(self._MX.shape)
+                            D0 = np.transpose(np.matlib.repmat(d,self._MY.shape[1],1))
+                            D0[~IDX] = 0.
+                            self.displacement_map += D0
+                    elif self._panel_types[i]=='I':
+                        if self._slip_rate_function == 'boxcar':
+                            # Generate displacements on interseismic section based on slip rate
+                            d = dt * self._slip_rate
+                            pbx = self._panel_boundaries[i][0]
+                            pby = self._panel_boundaries[i][1]
+                            p = path.Path([[pbx[0],pby[0]],[pbx[1],pby[1]],[pbx[2],pby[2]],[pbx[3],pby[3]],[pbx[4],pby[4]]])
+                            idx = p.contains_points(self.fault_grid_xy)
+                            IDX = idx.reshape(self._MX.shape)
+                            D0 =np.zeros(self._MX.shape)
+                            D0[IDX] = d
+                            self.displacement_map += D0 
+                        else:
+                            # Generate displacements on interseismic section based on slip rate
+                            d = dt * self._slip_rate_along_fault
+                            pbx = self._panel_boundaries[i][0]
+                            pby = self._panel_boundaries[i][1]
+                            p = path.Path([[pbx[0],pby[0]],[pbx[1],pby[1]],[pbx[2],pby[2]],[pbx[3],pby[3]],[pbx[4],pby[4]]])
+                            idx = p.contains_points(self.fault_grid_xy)
+                            IDX = idx.reshape(self._MX.shape)
+                            D0 = np.transpose(np.matlib.repmat(d,self._MY.shape[1],1))
+                            D0[~IDX] = 0.
+                            self.displacement_map += D0
         
 
 class VerticalFault:
@@ -1895,13 +1968,14 @@ class VerticalFault:
                  width=1000, strike=0, tip_location=[0,0,10],
                  ss_rate=0.001, ds_rate=0.0, u_rate=0.0, 
                  mu=3.3e10, nu=0.25,
-                 creeping=False,  
+                 creeping=False,
+                 creep_above_seismogenic=False,  
                  fault_dx=100,
                  seismogenic_zone=[1000,5000],
+                 track_displacement=False,
                  slip_rate_function='boxcar',
                  fraction_blunt=0.5,
                  along_fault_segments=11,
-                 fault_type='Interplate_SS',
                  topographic_correction=False,
                  parallel=False,num_cores=None):
         """
@@ -1952,6 +2026,12 @@ class VerticalFault:
             zone (can nucleate ruptures), or below the seismogenic zone (cannot nucleate ruptures,
             will experience interseismic creep). If True, instead the entire fault is considered
             creeping and no part of it can nucleate earthquakes.
+        creep_above_seismogenic : boolean, optional
+            If false (default), any portion of the fault that lies above the seismogenic zone will not 
+            creep and can can only slip from portions of earthquake ruptures that extend into this portion of
+            the fault. If true, any portion of the fault that lies above the seismogenic zone will creep similar to
+            sections of the fault below the seismogenic zone. This parameter is ignored if the "creeping" parameter is
+            set to "True".
         fault_dx : int, optional
             Vertical increment for interpolating the fault surface. Within the fault component,
             this is primarily used for plotting, but it is also used in the related EarthquakeSequence
@@ -1962,6 +2042,12 @@ class VerticalFault:
             The top and bottom of the seismogenic zone given as positive depths.
             This value is effectively ignored if panel behaviors are defined by 
             "panel_types" (m) The default is [1000,5000].
+        track_displacement : boolean, optional
+            Flag to build a map of accumulated displacement on the fault plane during a model run. This can be useful if you wish 
+            to output details of the displacement during a run. If set to true, an object named "displacement_map" will be stored
+            in the instantiated Fault object. This will be an array of accumulated displacements on the fault plane
+            where the positions are tied to the gridded fault surface stored within the Fault object. This is updated during a call to
+            "run_one_step" for both a Fault object and associated EarthquakeSequence object.
         slip_rate_function : str, optional
             Function that defines how the slip rate varies as a function of fault length,
             options are:
@@ -2012,13 +2098,6 @@ class VerticalFault:
             the input value and not all segments may be the same width. This is because the code will also
             use the location of bends as boundaries of segments.
             The default value is 11.
-        fault_type : str, optional
-            The type of fault for earthquake scaling relationships. Valid values arguments are:
-            "Interplate_DS"  - interplate dip-slip fault,
-            "SCR_DS" - stable continental region dip-slip fault,
-            "Interplate_SS" - interplate strike-slip fault,
-            "SCR_SS" - stable continental region strike-slip fault.
-            The default is 'Interplate_SS'.
         topographic_correction : boolean, optional
             If False (default), uplift and advection velocities used to deform the surface will
             be calculated at a "zero surface" regardless of the actual topography. If set to True
@@ -2088,11 +2167,12 @@ class VerticalFault:
         self.ds = ds_rate
         self.bu = u_rate
         self.seismogenic_zone = seismogenic_zone
+        self.track_displacement = track_displacement
         self.slip_rate_function = slip_rate_function
         self.fraction_blunt = fraction_blunt
         self.along_fault_segments = along_fault_segments
         self.creeping = creeping
-        self.fault_type = fault_type
+        self.creep_above_seismogenic = creep_above_seismogenic
         self.parallel = parallel
         self.num_cores = num_cores
 
@@ -2157,6 +2237,17 @@ class VerticalFault:
         # self._calc_fault_surface()
         self._generate_ok_grid()
         self._establish_advection_and_uplift()
+
+        # Build empty displacement associated arrays if track_displacement is turned on
+        if self.track_displacement:          
+            FZ = self._FZ # Width (Depth)
+            FY = self._FY # Length
+            fz = FZ.ravel()
+            fy = FY.ravel()
+            f = np.hstack((fy.reshape((len(fy),1)),fz.reshape((len(fz),1))))
+            D = np.zeros(FY.shape)
+            self.displacement_map = D 
+            self.fault_grid_xy = f
   
     @property
     def length(self):
@@ -2296,7 +2387,7 @@ class VerticalFault:
     
     @panel_types.setter
     def panel_types(self,new_panel_types):
-        allowed_elements = {'A','C','I'}
+        allowed_elements = {'A','AI','C','I'}
         if new_panel_types==None:
             # Calculate  and store temporary number of panels
             self._num_panels=len(self._length)
@@ -2340,21 +2431,6 @@ class VerticalFault:
     def along_fault_segments(self,new_along_fault_seg):
         self._along_fault_segments = int(new_along_fault_seg)
             
-    @property
-    def fault_type(self):
-        """
-        String defining the type of fault
-
-        """
-        return self._fault_type
-    
-    @fault_type.setter
-    def fault_type(self,new_fault_type):
-        if (new_fault_type=='Interplate_DS') | (new_fault_type=='Interplate_SS') | (new_fault_type=='SCR_DS') | (new_fault_type=='SCR_SS'):
-            self._fault_type = new_fault_type
-        else:
-            raise ValueError('Entry provided for "fault_type" must be "Interplate_DS", "Interplate_SS", "SCR_DS", or "SCR_SS"')
-        
     @property
     def seismogenic_zone(self):
         """
@@ -2473,13 +2549,10 @@ class VerticalFault:
             self._fz=np.tile(np.concat(([self._z_tops[0]],self._z_tops[0]+np.cumsum(self._width_v[0])),axis=0),(self._num_panels,1))
             
             # Calculate the total area of the fault that can experience rupture, this
-            # includes panel areas that are considered above ("A") the seismogenic depth
-            # and within ("C") the seismogenic depth.
+            # includes panel areas only within ("C") the seismogenic depth.
             if self._panel_types!=None:
                 total_area=[]
                 for i in range(self._num_panels):
-                    # if (self._panel_types[i]=='A') | (self._panel_types[i]=='C'):
-                    #     total_area.append(self._panel_areas[i])
                     if self._panel_types[i]=='C':
                         total_area.append(self._panel_areas[i])
                 self._total_area=sum(total_area)
@@ -2828,13 +2901,34 @@ class VerticalFault:
             izc =np.full(ixc.shape,self._zc[0])
             iwi = np.full(ixc.shape,self._width[0])
 
-        else:
+        elif not(self.creep_above_seismogenic):
             pt = np.array(self._panel_types).ravel()
             zc = self._zc.ravel()
             wi = self._width.ravel()
             izc = np.full(ixc.shape,zc[pt=='I'][0])
             iwi = np.full(ixc.shape,wi[pt=='I'][0])
-            
+
+        elif self.creep_above_seismogenic:
+            # Deal with lower interseismic panels first
+            pt = np.array(self._panel_types).ravel()
+            zc = self._zc.ravel()
+            wi = self._width.ravel()
+            izc0 = np.full(ixc.shape,zc[pt=='I'][0])
+            iwi0 = np.full(ixc.shape,wi[pt=='I'][0])
+            # Deal with upper interseismic panels
+            izc1 = np.full(ixc.shape,zc[pt=='AI'][0])
+            iwi1 = np.full(ixc.shape,wi[pt=='AI'][0]) 
+            # Append values to produce single arrays for both above and below seismogenic
+            ixc = np.append(ixc,ixc)
+            iyc = np.append(iyc,iyc)
+            izc = np.append(izc0,izc1)
+            isr = np.append(isr,isr)
+            iss = np.append(iss,iss)
+            ids = np.append(ids,ids)
+            ile = np.append(ile,ile)
+            iwi = np.append(iwi0,iwi1)
+            ist = np.append(ist,ist)
+
         self._interseismic_patches = [ixc,iyc,izc,isr,iss,ids,ile,iwi,ist]
         
     def _generate_ok_grid(self):
@@ -2956,7 +3050,10 @@ class VerticalFault:
             
             if (fz1 < usz):
                 # Existing panel is completely above seismogenic zone
-                panel_types.append('A')
+                if self.creep_above_seismogenic:
+                    panel_types.append('AI')
+                else:
+                    panel_types.append('A')
                 new_widths.append(self._width_v[i])
                 new_dips.append(self._dip[0])
             elif (fz0 < usz) & (fz1 < lsz):
@@ -2974,7 +3071,10 @@ class VerticalFault:
                     w1 = (usz-fz0)
                     w2 = (fz1 - usz)
                     new_widths.append([w1,w2])
-                    panel_types.append(['A','C'])
+                    if self.creep_above_seismogenic:
+                        panel_types.append(['AI','C'])
+                    else:
+                        panel_types.append(['A','C'])
                     new_dips.append([self._dip[0],self._dip[0]])
                 elif (fz0 > usz) & (fz1 > lsz):
                     # Panel to be split between C and I
@@ -2990,7 +3090,10 @@ class VerticalFault:
                     w2 = (lsz - usz)
                     w3 = (fz1-lsz)   
                     new_widths.append([w1,w2,w3])
-                    panel_types.append(['A','C','I'])
+                    if self.creep_above_seismogenic:
+                        panel_types.append(['AI','C','I'])
+                    else:
+                        panel_types.append(['A','C','I'])
                     new_dips.append([self._dip[0],self._dip[0],self._dip[0]])
         
         for panels in panel_types:      
@@ -3017,7 +3120,7 @@ class VerticalFault:
             vx=[]; vy=[]; vz=[];
             for i in range(self._num_panels):
                 for j in range(self._num_sub_panels):
-                    if self._panel_types[i][j]=='I':
+                    if (self._panel_types[i][j]=='I') | (self._panel_types[i][j]=='AI'):
                         vx0,vy0,vz0=_ok(self._xs,self._ys,self._zs,self._xc[i,j],self._yc[i,j],self._zc[i,j],
                                         self._length[i],self._width[i,j],self._dip[i,j],
                                         self._strike[i],self._ss[0],self._ds[0],0,self._mu,self._nu)
@@ -3030,7 +3133,7 @@ class VerticalFault:
         elif (not(self._topographic_correction)) & (self._num_sub_panels==0) & (self._slip_rate_function=='boxcar'):       
             vx=[]; vy=[]; vz=[];
             for i in range(self._num_panels):
-                if self._panel_types[i]=='I':
+                if (self._panel_types[i]=='I') | (self._panel_types[i]=='AI'):
                     vx0,vy0,vz0=_ok(self._xs,self._ys,self._zs,self._xc[i],self._yc[i],self._zc[i],
                                     self._length[i],self._width,self._dip,
                                     self._strike[i],self._ss[0],self._ds[0],0,self._mu,self._nu)
@@ -3069,7 +3172,7 @@ class VerticalFault:
             vx=[]; vy=[]; vz=[];
             for i in range(self._num_panels):
                 for j in range(self._num_sub_panels):
-                    if self._panel_types[i][j]=='I':
+                    if (self._panel_types[i][j]=='I') | (self._panel_types[i][j]=='AI'):
                         vx0,vy0,vz0=_ok_topo(self._xs,self._ys,self._zs,self._xc[i,j],self._yc[i,j],self._zc[i,j],
                                              self._length[i],self._width[i,j],self._dip[i,j],
                                              self._strike[i],self._ss[0],self._ds[0],0,self._mu,self._nu,zl)
@@ -3108,7 +3211,7 @@ class VerticalFault:
 
             vx=[]; vy=[]; vz=[];
             for i in range(self._num_panels):
-                if self._panel_types[i]=='I':
+                if (self._panel_types[i]=='I') | (self._panel_types[i]=='AI'):
                     vx0,vy0,vz0=_ok_topo(self._xs,self._ys,self._zs,self._xc[i],self._yc[i],self._zc[i],
                                          self._length[i],self._width,self._dip,
                                          self._strike[i],self._ss[0],self._ds[0],0,self._mu,self._nu,zl)
@@ -3298,6 +3401,7 @@ class VerticalFault:
         
         ax2=f2.add_subplot(1,1,1)
         A_count = 0
+        AI_count = 0
         C_count = 0 
         I_count = 0
         
@@ -3314,6 +3418,16 @@ class VerticalFault:
                             xp = [self._fy[i],self._fy[i+1],self._fy[i+1],self._fy[i],self._fy[i]]
                             yp = [self._fz[i,j],self._fz[i,j],self._fz[i,j+1],self._fz[i,j+1],self._fz[i,j]]
                             ax2.plot(xp,yp,c='b')
+                    elif self._panel_types[i][j]=='AI':
+                        if AI_count == 0:
+                            xp = [self._fy[i],self._fy[i+1],self._fy[i+1],self._fy[i],self._fy[i]]
+                            yp = [self._fz[i,j],self._fz[i,j],self._fz[i,j+1],self._fz[i,j+1],self._fz[i,j]]
+                            ax2.plot(xp,yp,c='gray',label='Above Seismogenic Creeping')
+                            AI_count += 1
+                        else:
+                            xp = [self._fy[i],self._fy[i+1],self._fy[i+1],self._fy[i],self._fy[i]]
+                            yp = [self._fz[i,j],self._fz[i,j],self._fz[i,j+1],self._fz[i,j+1],self._fz[i,j]]
+                            ax2.plot(xp,yp,c='gray')
                     elif self._panel_types[i][j]=='C':
                         if C_count == 0:
                             xp = [self._fy[i],self._fy[i+1],self._fy[i+1],self._fy[i],self._fy[i]]
@@ -3346,6 +3460,16 @@ class VerticalFault:
                         xp = [self._fy[i],self._fy[i+1],self._fy[i+1],self._fy[i],self._fy[i]]
                         yp = [self._fz[i,0],self._fz[i,0],self._fz[i,1],self._fz[i,1],self._fz[i,0]]
                         ax2.plot(xp,yp,c='b')
+                elif self._panel_types[i]=='AI':
+                    if AI_count == 0:
+                        xp = [self._fy[i],self._fy[i+1],self._fy[i+1],self._fy[i],self._fy[i]]
+                        yp = [self._fz[i,0],self._fz[i,0],self._fz[i,1],self._fz[i,1],self._fz[i,0]]
+                        ax2.plot(xp,yp,c='gray',label='Above Seismogenic')
+                        AI_count += 1
+                    else:
+                        xp = [self._fy[i],self._fy[i+1],self._fy[i+1],self._fy[i],self._fy[i]]
+                        yp = [self._fz[i,0],self._fz[i,0],self._fz[i,1],self._fz[i,1],self._fz[i,0]]
+                        ax2.plot(xp,yp,c='gray')
                 elif self._panel_types[i]=='C':
                     if C_count == 0:
                         xp = [self._fy[i],self._fy[i+1],self._fy[i+1],self._fy[i],self._fy[i]]
@@ -3602,4 +3726,54 @@ class VerticalFault:
         self._ty_disp[self.grid.core_nodes] += y_comp[self.grid.core_nodes]*dt
         self._tz_disp[self.grid.core_nodes] += self._bu*dt
         self._tz_disp[self.grid.core_nodes] += self._u[self.grid.core_nodes]*dt
+
+        if self.track_displacement:
+            for i in range(self._num_panels):
+                for j in range(self._num_sub_panels):
+                    if self._panel_types[i][j]=='AI':
+                        xp = [self._fy[i],self._fy[i+1],self._fy[i+1],self._fy[i],self._fy[i]]
+                        yp = [self._fz[i,j],self._fz[i,j],self._fz[i,j+1],self._fz[i,j+1],self._fz[i,j]]
+                        if self._slip_rate_function=='boxcar':
+                            d = dt * self._slip_rate
+                            # Generate displacements on interseismic section based on slip rate
+                            # The small nudges in the x positions are to avoid overlaps (that don't really exist)
+                            p = path.Path([[xp[0]+0.1,yp[0]],[xp[1]-0.1,yp[1]],[xp[2]-0.1,yp[2]],[xp[3]+0.1,yp[3]],[xp[4]+0.1,yp[4]]])
+                            idx = p.contains_points(self.fault_grid_xy)
+                            IDX = idx.reshape(self._FZ.shape)
+                            D0 =np.zeros(self._FZ.shape)
+                            D0[IDX] = d
+                            self.displacement_map += D0
+                        else:
+                            d = dt * self._slip_rate_along_fault
+                            # Generate displacements on interseismic section based on slip rate
+                            # The small nudges in the x positions are to avoid overlaps (that don't really exist)
+                            p = path.Path([[xp[0]+0.1,yp[0]],[xp[1]-0.1,yp[1]],[xp[2]-0.1,yp[2]],[xp[3]+0.1,yp[3]],[xp[4]+0.1,yp[4]]])
+                            idx = p.contains_points(self.fault_grid_xy)
+                            IDX = idx.reshape(self._FZ.shape)
+                            D0 = np.matlib.repmat(d,self._FZ.shape[0],1)
+                            D0[~IDX] = 0.
+                            self.displacement_map += D0
+                    elif self._panel_types[i][j]=='I':
+                        xp = [self._fy[i],self._fy[i+1],self._fy[i+1],self._fy[i],self._fy[i]]
+                        yp = [self._fz[i,j],self._fz[i,j],self._fz[i,j+1],self._fz[i,j+1],self._fz[i,j]]
+                        if self._slip_rate_function=='boxcar':
+                            d = dt * self._slip_rate
+                            # Generate displacements on interseismic section based on slip rate
+                            # The small nudges in the x positions are to avoid overlaps (that don't really exist)
+                            p = path.Path([[xp[0]+0.1,yp[0]],[xp[1]-0.1,yp[1]],[xp[2]-0.1,yp[2]],[xp[3]+0.1,yp[3]],[xp[4]+0.1,yp[4]]])
+                            idx = p.contains_points(self.fault_grid_xy)
+                            IDX = idx.reshape(self._FZ.shape)
+                            D0 =np.zeros(self._FZ.shape)
+                            D0[IDX] = d
+                            self.displacement_map += D0
+                        else:
+                            d = dt * self._slip_rate_along_fault
+                            # Generate displacements on interseismic section based on slip rate
+                            # The small nudges in the x positions are to avoid overlaps (that don't really exist)
+                            p = path.Path([[xp[0]+0.1,yp[0]],[xp[1]-0.1,yp[1]],[xp[2]-0.1,yp[2]],[xp[3]+0.1,yp[3]],[xp[4]+0.1,yp[4]]])
+                            idx = p.contains_points(self.fault_grid_xy)
+                            IDX = idx.reshape(self._FZ.shape)
+                            D0 = np.matlib.repmat(d,self._FZ.shape[0],1)
+                            D0[~IDX] = 0.
+                            self.displacement_map += D0
      
