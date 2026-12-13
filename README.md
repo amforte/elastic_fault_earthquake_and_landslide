@@ -25,6 +25,8 @@ All of the components are designed to work with [Landlab](https://github.com/lan
 
 Additionally, the DippingFault, VerticalFault, and EarthquakeSequence components make use of the [okada4py](https://github.com/jolivetr/okada4py) repository and requires a compiled and functional version of okada4py that is on the path within the environment being used to run any models using these components.
 
+None of the components have any dependencies that are not also dependencies for either Landlab or okada4py. The tutorials require the Jupyter and TQDM package.
+
 ## Tutorials
 There are four different Jupyter Notebooks that serve as tutorials for the components.
 * Tutorial I provides a background on elastic dislocations and some usage of the okada4py codes that the components use to solve for surface deformation
@@ -55,7 +57,7 @@ If using topographic correction in either fault components or *EarthquakeSequenc
 
 7. Langer, L., Ragon, T., Sladen, A., Tromp, J. (2020), Impact of topography on earthquake static slip estimates, Tectonophysics, 791, 228566
 
-If using the *EarthquakeSequence* component:
+If using the default settings of the *EarthquakeSequence* component:
 
 8. Kagan, Y.Y. (2002). Seismic moment distribution revisited: I. Statistical results, Geophyiscal Journal International, 148(3), 520-541
      
@@ -63,38 +65,46 @@ If using the *EarthquakeSequence* component:
      
 10. Leonard, M. (2014). Self-Consistent Earthquake Fault-Scaling Relations: Update and Extension to Stable Continental Strike-Slip Faults, Bulletin of the Seismological Society of America, 104(6), 2953-2965
 
+If using the 'WC94' rupture scaling relationships within the *EarthquakeSequence* component:
+
+11. Wells, D.L., Coppersmith, K.J. (1994). New empirical relationships among magnitude, rupture length, rupture width, rupture area, and subsurface displacement, Bulletin of the Seismological Society of America, 84(4), 974-1002
+
+If using the 'B10' rupture scaling relationships within the *EarthquakeSequence* component:
+
+12. Blaser, L., Kruger, F., Ohrnberger, M., Scherbaum, F. (2010). Scaling relationships of Earthquake Source Parameter Estimates with Special Focus on Subduction Environment, Bulletin of the Seismological Society of America, 100(6), 2914-2926. https://doi.org/10.1785/0120100111
+
 If using the aftershock model in *EarthquakeSequence*:
 
-11. Turcotte, D.L., Holliday, J.R., Rundel, J.B. (2007). BASS, an alternative to ETAS, Geophysical Research Letters, 34(12), 2007GL029696
+13. Turcotte, D.L., Holliday, J.R., Rundel, J.B. (2007). BASS, an alternative to ETAS, Geophysical Research Letters, 34(12), 2007GL029696
 
 If using the *CoseismicLandslider*:
 
-12. Jibson, R.W. (2007) Regression models for estimating coseismic landslide displacement. Engineering Geology: 91(2-4): 209-218. https://doi.org/10.1016/j.enggeo.2007.01.013
+14. Jibson, R.W. (2007) Regression models for estimating coseismic landslide displacement. Engineering Geology: 91(2-4): 209-218. https://doi.org/10.1016/j.enggeo.2007.01.013
     
 If using either the 'y12' or 'y14' V_s30 methods in the *CoseismicLandslider*:
 
-13. Iwahashi, J., Pike, R.J. (2007) Automated classifications of topography from DEMs by an unsupervised nested-means algorithm and a three-part geometric signature. Geomorphology: 86(3-4): 409-444. https://doi.org/10.1016/j.geomorph.2006.09.012
+15. Iwahashi, J., Pike, R.J. (2007) Automated classifications of topography from DEMs by an unsupervised nested-means algorithm and a three-part geometric signature. Geomorphology: 86(3-4): 409-444. https://doi.org/10.1016/j.geomorph.2006.09.012
 
 If using the 'y12' V_s30 method in the *CoseismicLandslider*:
 
-14. Yong, A., Hough, S.E., Iwahashi, J., Braverman, A. (2012) A Terrain-Based Site-Conditions Map of California with Implications for the Contiguous United States. Bulletin of the Seismological Society of America: 102(1):114-128. https://doi.org/10.1785/0120100262
+16. Yong, A., Hough, S.E., Iwahashi, J., Braverman, A. (2012) A Terrain-Based Site-Conditions Map of California with Implications for the Contiguous United States. Bulletin of the Seismological Society of America: 102(1):114-128. https://doi.org/10.1785/0120100262
     
 If using the 'y14' V_s30 method in the *CoseismicLandslider*:
 
-15. Yong, A. (2016) Comparison of Measured and Proxy-Based V_S30 Values inCalifornia. Earthquake Spectra: 32(1): 171-192. https://doi.org/10.1193/013114EQS025M
+17. Yong, A. (2016) Comparison of Measured and Proxy-Based V_S30 Values inCalifornia. Earthquake Spectra: 32(1): 171-192. https://doi.org/10.1193/013114EQS025M
     
 If using the 'aw09' V_s30 method in the *CoseismicLandslider*:
 
-16. Allen, T.I., Wald, D.J. (2009) On the Use of High-Resolution Topographic Data as a Proxy for Seismic Site Conditions (VS30). Bulletin of the Seismological Society of America: 99(2A): 935-943. https://doi.org/10.1785/0120080255
+18. Allen, T.I., Wald, D.J. (2009) On the Use of High-Resolution Topographic Data as a Proxy for Seismic Site Conditions (VS30). Bulletin of the Seismological Society of America: 99(2A): 935-943. https://doi.org/10.1785/0120080255
 
 If using the 'cy08' GMPE in the *CoseismicLandslider*:
 
-17. Chiou, B.S.-J., Youngs, R.R. (2008) An NGA Model for the Average Horizontal Component of Peak Ground Motion and Response Spectra. Earthquake Spectra: 24(1): 173-215. https://doi.org/10.1193/1.2894832
+19. Chiou, B.S.-J., Youngs, R.R. (2008) An NGA Model for the Average Horizontal Component of Peak Ground Motion and Response Spectra. Earthquake Spectra: 24(1): 173-215. https://doi.org/10.1193/1.2894832
    
 If using the 'aea16' GMPE in the *CoseismicLandslider*:
 
-18. Abrahamson, N., Gregor, N., Addo, K. (2016) BC Hydro Ground Motion Prediction Equations for Subduction Earthquakes. Earthquake Spectra: 32(1): 23-44. https://doi.org/10.1193/051712EQS188MR
+20. Abrahamson, N., Gregor, N., Addo, K. (2016) BC Hydro Ground Motion Prediction Equations for Subduction Earthquakes. Earthquake Spectra: 32(1): 23-44. https://doi.org/10.1193/051712EQS188MR
 
 If using the 'pea11' GMPE in the *CoseismicLandslider*:
 
-19. Pezeshk, S., Zandieh, A., Tavakoli, B. (2011) Hybrid Empirical Ground-Motion Prediction Equations for Eastern North America Using NGA Models and Updated Seismological Parameters. Bulletin of the Seismological Society of America: 101(4): 1859-1870. https://doi.org/10.1785/0120100144
+21. Pezeshk, S., Zandieh, A., Tavakoli, B. (2011) Hybrid Empirical Ground-Motion Prediction Equations for Eastern North America Using NGA Models and Updated Seismological Parameters. Bulletin of the Seismological Society of America: 101(4): 1859-1870. https://doi.org/10.1785/0120100144
