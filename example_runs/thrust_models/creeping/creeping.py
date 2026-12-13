@@ -19,13 +19,15 @@ from landlab.components import (PriorityFloodFlowRouter,
 
 from landlab.io.native_landlab import save_grid, load_grid
 
+out_loc = '/Users/aforte/Documents/landlab_okada/thrust1/creeping_rerun/'
+
 # Load starting landscape
 rmg = load_grid('example_runs/initial_grids/dip_slip_initial_topography.grid')
 
 # Define time parameters
 model_time=1500000
 save_int = 2500
-dt=5
+dt=10
 seed=50
 
 # Instantiate erosional and flow routing landlab components
@@ -68,7 +70,7 @@ for t in tqdm(range(0,model_time+dt,dt)):
     sp.run_one_step(dt)
     
     if (np.mod(t,save_int)==0):
-        save_grid(rmg,'ts_'+str(t))
+        save_grid(rmg,out_loc+'ts_'+str(t))
     
     
     
