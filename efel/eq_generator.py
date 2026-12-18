@@ -5813,6 +5813,343 @@ class EarthquakeSequence:
         return E,SE
         
     ## Generators
+    def generate_fixed_displacement_eq_sequence(self,T,dt,D_event,seed=1,constant_recurrence=True,verbose=True):
+
+        """
+        Method for generating an earthquake sequence where every earthquake 
+        that occurs will have a fixed displacement set by the user and
+        rupture the entire seismogenic zone of the fault.
+        
+        Parameters
+        ----------
+        T : int
+            Total model time. (yrs)
+        dt : int
+            Time step for the model that will use the earthquake sequence.
+        D_event : float
+            Magnitude of displacement for each of earthquake in the sequence. (m)
+        seed : int, optional
+            Seed for the random number generation within the sequence
+            generator, provided for reproducibility. The default is 1.
+        constant_recurrence : boolean, optional
+            Indicates whether recurrence interval between the earthquakes
+            should be exactly the same if True. If set to false, recurrence
+            interval will be Poissonian. The default is True.
+        
+        Returns
+        -------
+        None.       
+        """
+
+        # Determine the horizontal (strike-slip) component of the displacement
+        horz_part = self.fault._ss[0] / (self.fault._ss[0] + self.fault._ds[0])
+        horz_d = np.abs(D_event * horz_part)
+
+        # Check if the input timestep is likely to run into stability problems
+        if horz_d>0:
+            if type(self.grid)==RasterModelGrid:
+                dt_max = self.grid.dx/(0.5*horz_d) 
+            elif type(self.grid)==HexModelGrid:
+                dt_max = self.grid.spacing/(0.5*horz_d) 
+
+            if dt >= dt_max:
+                str = f'Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
+                warnings.resetwarnings()
+                warnings.warn(str,UserWarning)
+
+        # Store sequence input parameters
+        self.eq_sequence_params = {'Type':'fixed_disp',
+                                   'T':T,
+                                   'dt':dt,
+                                   'event_displacement':D_event,
+                                   'seed':seed,
+                                   'constant_recurrence':constant_recurrence
+                                   } 
+
+        ###################################################
+        # Generate magnitudes of Earthquakes within sequence
+
+        # Determine the equivalent moment and magnitude of the input displacement
+        M0_D = self.fault._mu * self.fault._total_area * D_event
+        Mw_D = _eq_moment_to_magnitude(M0_D)
+
+        # Determine the number of events
+        self.M0_total = self.fault._total_area * self.fault._mu * self.fault._mean_slip_rate * T * self._moment_fraction
+        
+        # Determine the number of repeating max earthquakes to more of the moment (sequence will be clipped later)
+        num_events = np.ceil(self.M0_total/M0_D).astype(int)[0]
+        M0 = np.full(num_events,M0_D)
+        Mw = np.full(num_events,Mw_D)  
+
+        if verbose:
+            print('Step 1 of 4: Generation of earthquake moments within sequence completed')   
+
+        ################################################################################ 
+        # Determine rupture details and build catalog
+        event_id = np.arange(0,num_events,1).astype(int)
+
+        # Populate total lengths, widths, and areas for Event catalog
+        L = np.full(num_events,self.fault._total_length)
+        W = np.full(num_events,self.fault._total_width)
+        A = np.full(num_events,self.fault._total_area)
+        D = np.full(num_events,D_event)
+
+        # Determine the number of coseismic sections of the fault and build out event and
+        # sub event catalogs
+
+        if type(self.fault)==DippingFault:
+            cix = np.argwhere(np.array(self.fault._panel_types)=='C').ravel()
+            num_c = len(cix)
+            if num_c == 1:
+                cx_D = self.fault._xc[cix]
+                cy_D = self.fault._yc[cix]
+                cx = np.full(num_events,cx_D)
+                cy = np.full(num_events,cy_D)
+                # Duplicate everything for the SubEvents, as these will be the same since there is only one coseismic panel
+                event_id0 = event_id
+                L0 = L
+                W0 = W
+                D0 = D 
+                panel_ix0 = np.full(num_events,cix)
+                dip0 = self.fault._dip[cix]
+                c0x = cx
+                c0y = cy
+                z = self.fault._query_depth(cy[0],cy[0],cix[0])
+                c0z = np.full(num_events,z)
+                bnds = self.fault._panel_boundaries[cix[0]]
+                bound0x = np.matlib.repmat(bnds[0],num_events,1)
+                bound0y = np.matlib.repmat(bnds[1],num_events,1)
+            elif num_c > 1:
+                # Find average of center
+                c0x = np.zeros(num_c)
+                c0y = np.zeros(num_c)
+                for i in range(num_c):
+                    c0x[i] = self.fault._xc[cix[i]]
+                    c0y[i] = self.fault._yc[cix[i]]
+                cx = np.full(num_events,np.mean(c0x))
+                cy = np.full(num_events,np.mean(c0y))
+                # Generate empty arrays
+                event_id0 = np.array([])
+                L0 = np.array([])
+                W0 = np.array([])
+                D0 = np.array([])
+                panel_ix0 = np.array([])
+                dip0 = np.array([])
+                c0x = np.array([])
+                c0y = np.array([])
+                c0z = np.array([])
+                bound0x = np.array([])
+                bound0y = np.array([])
+                for i in range(num_events):
+                    for j in range(num_c):
+                        event_id0 = np.append(event_id0,event_id[i])
+                        L0 = np.append(L0,L[0])
+                        W0 = np.append(W0,self.fault._width[cix[j]])
+                        D0 = np.append(D0,D_event)
+                        panel_ix0 = np.append(panel_ix0,cix[j])
+                        dip0 = np.append(dip0,self.fault._dip[cix[j]])
+                        c0x = np.append(c0x,self.fault._xc[cix[j]])
+                        c0y = np.append(c0y,self.fault._yc[cix[j]])
+                        c0z = np.append(c0z,self.fault._query_depth(self.fault._xc[cix[j]],self.fault._yc[cix[j]],cix[j]))
+                        bnds = self.fault._panel_boundaries[cix[j]]
+                        bound0x = np.append(bound0x,bnds[0])
+                        bound0y = np.append(bound0y,bnds[1])
+                bound0x = bound0x.reshape(len(event_id0),5)
+                bound0y = bound0y.reshape(len(event_id0),5)
+
+            event_id0 = event_id0.astype(int)
+            E = {'Event_ID':event_id,
+                  'Length':L,
+                  'Width':W,
+                  'Area':A,
+                  'Displacement':D,
+                  'Moment':M0,
+                  'Magnitude':Mw,
+                  'Center_X':cx,
+                  'Center_Y':cy
+                  }
+            
+            SubEvents ={'Event_ID':event_id0,
+                         'Length':L0,
+                         'Width':W0,
+                         'Displacement':D0,
+                         'Panel_IX':panel_ix0,
+                         'Dip':dip0,
+                         'Center_X':c0x,
+                         'Center_Y':c0y,
+                         'Center_Z':c0z,
+                         'Bound_X':bound0x,
+                         'Bound_Y':bound0y}
+
+
+        elif type(self.fault)==VerticalFault:
+            # Find index of C panel
+            cix = [idx for idx, value in enumerate(self.fault._panel_types[0]) if value =='C'][0]
+            num_c = self.fault._num_panels
+
+            # Determine average position for cx and cy
+            if num_c == 1:
+                cx = np.full(num_events,self.fault._xc[0,cix])
+                cy = np.full(num_events,self.fault._yc[0,cix])
+            else:
+                c0x = np.zeros(num_c)
+                c0y = np.zeros(num_c)
+
+                for i in range(num_c):
+                    c0x[i] = self.fault._xc[i,cix]
+                    c0y[i] = self.fault._yc[i,cix]
+                cx = np.full(num_events,np.mean(c0x))
+                cy = np.full(num_events,np.mean(c0y))
+
+             # Generate empty arrays
+            event_id0 = np.array([])
+            L0 = np.array([])
+            W0 = np.array([])
+            D0 = np.array([])
+            panel_ix0 = np.array([])
+            strike0 = np.array([])
+            c0x = np.array([])
+            c0y = np.array([])
+            c0z = np.array([])
+            lc0 = np.array([])
+            bound0x = np.array([])
+            bound0y = np.array([])
+            bound0z = np.array([])
+            bound0l = np.array([])
+
+            for i in range(num_events):
+                for j in range(num_c):
+                    event_id0 = np.append(event_id0,event_id[i])
+                    L0 = np.append(L0,self.fault._length[j])
+                    W0 = np.append(W0,self.fault._width[j,cix])
+                    D0 = np.append(D0,D_event)
+                    panel_ix0 = np.append(panel_ix0,j)
+                    strike0 = np.append(strike0,self.fault.strike[j])
+                    c0x = np.append(c0x,self.fault._xc[j,cix])
+                    c0y = np.append(c0y,self.fault._yc[j,cix])
+                    c0z = np.append(c0z,self.fault._zc[j,cix])
+                    lc0 = np.append(lc0,((self.fault._fy[j+1] - self.fault._fy[j])/2)+self.fault._fy[j])
+                    bnds = self.fault._panel_boundaries[j]
+                    bound0x = np.append(bound0x,bnds[0][cix])
+                    bound0y = np.append(bound0y,bnds[1][cix])
+                    bound0z = np.append(bound0z,bnds[2][cix])
+                    bndl = np.array([self.fault._fy[j],self.fault._fy[j+1],self.fault._fy[j+1],self.fault._fy[j],self.fault._fy[j]])
+                    bound0l = np.append(bound0l,bndl)
+
+            bound0x = bound0x.reshape(len(event_id0),5)
+            bound0y = bound0y.reshape(len(event_id0),5)
+            bound0z = bound0z.reshape(len(event_id0),5)
+            bound0l = bound0l.reshape(len(event_id0),5)
+
+            event_id0 = event_id0.astype(int)
+            E = {'Event_ID':event_id,
+                  'Length':L,
+                  'Width':W,
+                  'Area':A,
+                  'Displacement':D,
+                  'Moment':M0,
+                  'Magnitude':Mw,
+                  'Center_X':cx,
+                  'Center_Y':cy
+                  }
+        
+            SubEvents ={'Event_ID':event_id0,
+                         'Length':L0,
+                         'Width':W0,
+                         'Displacement':D0,
+                         'Panel_IX':panel_ix0,
+                         'Strike':strike0,
+                         'Center_X':c0x,
+                         'Center_Y':c0y,
+                         'Center_Z':c0z,
+                         'Center_L':lc0,
+                         'Bound_X':bound0x,
+                         'Bound_Y':bound0y,
+                         'Bound_Z':bound0z,
+                         'Bound_L':bound0l}
+            
+        if verbose:
+            print('Step 2 of 4: Calculation of rupture dimensions and locations completed')
+
+        #######################################
+        # Clip the sequence
+        if self._clip_to=='moment':
+            [E,SubEvents] = self._clip_sequence_to_moment(E,SubEvents,T,False)
+        elif self._clip_to=='displacement':
+            [E,SubEvents] = self._clip_sequence_to_disp(E,SubEvents,T,False)
+        # Reset number of events
+        num_events = len(E['Magnitude'])
+        
+        if verbose:
+            print('Step 3 of 4: Sequence clipped')
+        
+        
+        #####################################
+        # Assign times to events
+        if constant_recurrence:
+            t_r = T/num_events
+            t_r = np.full(num_events,t_r)
+            t_of_e = np.cumsum(t_r)-1 # Shift by one year to avoid right edge
+        else:
+            # Poisson distribution of events
+            rng = np.random.default_rng(seed=seed)
+            t_of_e = rng.uniform(low=0,high=T,size=num_events)
+            # Sort
+            t_of_e = np.sort(t_of_e)
+            a_t_r = np.diff(t_of_e)
+            t_r = np.append(a_t_r,np.mean(a_t_r))
+        
+        # Generate a dictionary with times and append output dictionary
+        Events = {'Cumulative_Time':t_of_e,
+                  'Event_Return_Time':t_r,
+                  'Number_SubEvents':np.bincount(SubEvents['Event_ID'])}
+        Events.update(E)
+        
+        self.Events = Events
+        self.SubEvents = SubEvents
+        
+        # Generate bin edges that stretch across whole time domain at the step of dt
+        time_bins=np.arange(0,T+dt,dt)
+        # Find index of time bin for each event (subtract 1 to convert to index)
+        time_ix=np.digitize(t_of_e,time_bins,right=True)-1
+        # Count events in each bin
+        num_bins=len(time_bins)-1
+        event_per_dt=np.bincount(time_ix,minlength=num_bins)
+        
+        # Store counter and time details for use within run_one_step()
+        self.model_time = T
+        self.dt = dt
+        self.time_bins = time_bins
+        self.current_model_time = 0
+        self.time_ix = time_ix
+        self.event_per_dt = event_per_dt 
+        
+        if verbose:
+            print('Step 4 of 4: Calculation of time of events completed')
+
+        # Final stability check to see if the max of the summed horizontal components of displacements 
+        # in any timestep would lead to stability issues in AdvectionSolverTVD. This is overly conservative
+        # in that it does not check whether the dislocations necessarily overlap and does not consider what
+        # the actual displacement at the surface would be, so the reported maximum timestep is not necessarily
+        # a hard limit, but it does inform the user that there could be problems if all ruptures were shallow and
+        # overlapped
+        #
+        # Sum displacements in each timestep
+        disp = Events['Displacement']
+        summed_disp = np.bincount(time_ix,weights=disp)
+        max_horz_disp = np.max(np.abs(summed_disp))*horz_part
+
+        if max_horz_disp>0:
+            if type(self.grid)==RasterModelGrid:
+                dt_max = self.grid.dx/(0.5*max_horz_disp) 
+            elif type(self.grid)==HexModelGrid:
+                dt_max = self.grid.spacing/(0.5*max_horz_disp) 
+
+            if dt >= dt_max:
+                str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
+                warnings.resetwarnings()
+                warnings.warn(str,UserWarning)
+
     def generate_fixed_max_mag_eq_sequence(self,T,dt,seed=1,constant_recurrence=True,stay_on_fault=True,rupture_interseismic=False,verbose=True,
                                             simulate_aftershocks=False,Mw_min=4,b_d = 1,delta_m_star = 1.25, c = 0.1, p = 1.25,d = 4,
                                             q = 1.35):
