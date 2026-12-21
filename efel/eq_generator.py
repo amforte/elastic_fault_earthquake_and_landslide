@@ -173,6 +173,79 @@ def _eq_magnitude_to_moment(Mw):
     """
     return 10**((Mw + 6.07)/(2/3))
 
+def _define_bin_edges(T,min_dt,max_dt):
+    """
+    Creates a set of bin edges with an imposed minimum and/or 
+    maximum step
+
+    Parameters
+    ----------
+    T : array of floats
+        Starting list of bin edges spanning from 0 to the full model time.
+    min_dt : float
+        Minimum step size to allow in the output bin edges
+    max_dt : float
+        Maximum step size to allow in the output bin edges
+
+    Returns
+    -------
+    edges : array of floats
+        Edges with imposed minimum or maximum, will be the same as input T if
+        min_dt is set to 0 and max_dt is set to np.inf.
+
+    """
+
+    # Ensure that the input original edge list is sorted (should be)
+    T = np.sort(T)
+
+    # Get initial dt
+    raw_steps = np.diff(T)
+
+    # Determine if any of the raw steps are negative or zeros
+    # and impose a minimum step size that is the minimum non-zero or non-negative 
+    # step size in the existing dataset assuming that the a 0 minimum dt is 
+    # passed to the function
+    if np.any(raw_steps <= 0):
+        flag = False 
+        if min_dt == 0:
+            min_dt = np.min(raw_steps[raw_steps>0])
+    elif np.all(raw_steps >= min_dt) & np.all(raw_steps <= max_dt):
+        flag = True
+    else:
+        flag = True
+
+
+    # Short circuit if settings will replicate the input T 
+    # already works 
+    if (min_dt==0) & (np.isinf(max_dt)) & flag:
+        edges = T
+    else:
+        # Start list of edges from the first entry
+        edges = [float(T[0])]
+
+        for i, step in enumerate(raw_steps):
+            current_edge = edges[-1]
+            candidate_edge_step = T[i + 1] - current_edge
+            in_raw_range = min_dt <= step <= max_dt
+            in_edge_range = min_dt <= candidate_edge_step <= max_dt
+
+            if in_raw_range and in_edge_range:
+                edges.append(float(T[i + 1]))
+            else:
+                clamped_step = float(np.clip(step, min_dt, max_dt))
+                edges.append(current_edge + clamped_step)
+
+        # Extend past T[-1] using valid step sizes if needed to cover the full range.
+        if edges[-1] < T[-1]:
+            while edges[-1] < T[-1]:
+                remaining = T[-1] - edges[-1]
+                step = float(np.clip(remaining, min_dt, max_dt))
+                edges.append(edges[-1] + step)
+
+        edges = np.asarray(edges, dtype=float)
+
+    return edges
+
 def _Y_func(b,a,X):
     """
     Takes a function of form log(X) = a + b*log10(Y) and inverts 
@@ -5813,7 +5886,7 @@ class EarthquakeSequence:
         return E,SE
         
     ## Generators
-    def generate_fixed_displacement_eq_sequence(self,T,dt,D_event,seed=1,constant_recurrence=True,verbose=True):
+    def generate_fixed_displacement_eq_sequence(self,T,dt,D_event,seed=1,constant_recurrence=True,verbose=True,min_dt=0,max_dt=np.inf):
 
         """
         Method for generating an earthquake sequence where every earthquake 
@@ -5824,8 +5897,13 @@ class EarthquakeSequence:
         ----------
         T : int
             Total model time. (yrs)
-        dt : int
-            Time step for the model that will use the earthquake sequence.
+        dt : float or None
+            Time step (yrs) for the model that will use the earthquake sequence. If 
+            providing None, this will generate a list of variable timestep lengths
+            that will (depending on values provided to the optional "min_dt" and "max_dt")
+            parameters, ensure timesteps are a length such that there will be one earthquake
+            per timestep and that the time between earthquakes will be the same as the "true"
+            event time in the catalog
         D_event : float
             Magnitude of displacement for each of earthquake in the sequence. (m)
         seed : int, optional
@@ -5835,10 +5913,18 @@ class EarthquakeSequence:
             Indicates whether recurrence interval between the earthquakes
             should be exactly the same if True. If set to false, recurrence
             interval will be Poissonian. The default is True.
+        min_dt : float, optional
+            A minimum timestep length to enforce if generating variable timesteps, default is 0
+            which will not enforce a minimum timestep length. Only considered if "dt" is set to None.
+        max_dt : float, optional
+            A maximum timestep length to enforce if generating variable timesteps, default is inf which
+            will not enforce a maximum timestep length. Only considered if "dt" is set None.
         
         Returns
         -------
-        None.       
+        dt_out : array of floats, optional.
+            Only output if "dt" is set to None. The output is a numpy array of floats to use as variable
+            timestep lengths for a model run.      
         """
 
         # Determine the horizontal (strike-slip) component of the displacement
@@ -5852,10 +5938,12 @@ class EarthquakeSequence:
             elif type(self.grid)==HexModelGrid:
                 dt_max = self.grid.spacing/(0.5*horz_d) 
 
-            if dt >= dt_max:
-                str = f'Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
-                warnings.resetwarnings()
-                warnings.warn(str,UserWarning)
+            if dt != None:
+                # Don't perform this check if using the variable timestep, will still check at the end
+                if dt >= dt_max:
+                    str = f'Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
+                    warnings.resetwarnings()
+                    warnings.warn(str,UserWarning)
 
         # Store sequence input parameters
         self.eq_sequence_params = {'Type':'fixed_disp',
@@ -6108,8 +6196,24 @@ class EarthquakeSequence:
         self.Events = Events
         self.SubEvents = SubEvents
         
-        # Generate bin edges that stretch across whole time domain at the step of dt
-        time_bins=np.arange(0,T+dt,dt)
+        if dt != None:
+            # Generate bin edges that stretch across whole time domain at the step of dt
+            time_bins=np.arange(0,T+dt,dt)
+        else:
+            # Calculate variable timesteps
+            init_edges = np.append(np.array([0]),t_of_e)
+            init_edges = np.append(init_edges,np.array(T))
+            time_bins = _define_bin_edges(init_edges,min_dt,max_dt)
+            # Calculate the maximum timestep length for stability check
+            eff_max_dt = np.max(np.diff(time_bins))
+            # Generate list of output dts to be returned
+            dt_out = np.diff(time_bins)
+            # Check if this exceeds the total model duration and correct the last timestep if necessary
+            if np.sum(dt_out) > T:
+                rem = np.sum(dt_out) - T
+                if dt_out[-1] > rem:
+                    dt_out[-1] = dt_out[-1] - rem 
+
         # Find index of time bin for each event (subtract 1 to convert to index)
         time_ix=np.digitize(t_of_e,time_bins,right=True)-1
         # Count events in each bin
@@ -6145,14 +6249,23 @@ class EarthquakeSequence:
             elif type(self.grid)==HexModelGrid:
                 dt_max = self.grid.spacing/(0.5*max_horz_disp) 
 
-            if dt >= dt_max:
-                str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
-                warnings.resetwarnings()
-                warnings.warn(str,UserWarning)
+            if dt != None:
+                if dt >= dt_max:
+                    str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
+                    warnings.resetwarnings()
+                    warnings.warn(str,UserWarning)
+            else: 
+                if eff_max_dt >= dt_max:
+                    str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the "max_dt" to be equal or less than {np.floor(dt_max):.0f}'
+                    warnings.resetwarnings()
+                    warnings.warn(str,UserWarning)
+
+        if dt == None:
+            return dt_out
 
     def generate_fixed_max_mag_eq_sequence(self,T,dt,seed=1,constant_recurrence=True,stay_on_fault=True,rupture_interseismic=False,verbose=True,
                                             simulate_aftershocks=False,Mw_min=4,b_d = 1,delta_m_star = 1.25, c = 0.1, p = 1.25,d = 4,
-                                            q = 1.35):
+                                            q = 1.35,min_dt=0,max_dt=np.inf):
         """
         Method for generating an earthquake sequence where every earthquake 
         that occurs will represent the maximum earthquake allowable by 
@@ -6162,8 +6275,13 @@ class EarthquakeSequence:
         ----------
         T : int
             Total model time. (yrs)
-        dt : int
-            Time step for the model that will use the earthquake sequence.
+        dt : float or None
+            Time step (yrs) for the model that will use the earthquake sequence. If 
+            providing None, this will generate a list of variable timestep lengths
+            that will (depending on values provided to the optional "min_dt" and "max_dt")
+            parameters, ensure timesteps are a length such that there will be one earthquake
+            per timestep and that the time between earthquakes will be the same as the "true"
+            event time in the catalog.
         seed : int, optional
             Seed for the random number generation within the sequence
             generator, provided for reproducibility. The default is 1.
@@ -6216,10 +6334,18 @@ class EarthquakeSequence:
             The q parameter in the spatial Omori's law, see Turcotte et al., 2007
             for more detail. Paramater is only used if 'simulate_aftershocks' is True.
             The default is 1.35.
+        min_dt : float, optional
+            A minimum timestep length to enforce if generating variable timesteps, default is 0
+            which will not enforce a minimum timestep length. Only considered if "dt" is set to None.
+        max_dt : float, optional
+            A maximum timestep length to enforce if generating variable timesteps, default is inf which
+            will not enforce a maximum timestep length. Only considered if "dt" is set None.
 
         Returns
         -------
-        None.
+        dt_out : array of floats, optional.
+            Only output if "dt" is set to None. The output is a numpy array of floats to use as variable
+            timestep lengths for a model run.  
 
         """
 
@@ -6246,10 +6372,12 @@ class EarthquakeSequence:
             elif type(self.grid)==HexModelGrid:
                 dt_max = self.grid.spacing/(0.5*horz_d) 
 
-            if dt >= dt_max:
-                str = f'Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
-                warnings.resetwarnings()
-                warnings.warn(str,UserWarning)
+            if dt != None:
+                # Don't perform this check if using the variable timestep, will still check at the end
+                if dt >= dt_max:
+                    str = f'Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
+                    warnings.resetwarnings()
+                    warnings.warn(str,UserWarning)
 
         # Store sequence input parameters
         self.eq_sequence_params = {'Type':'fixed_max',
@@ -6423,8 +6551,23 @@ class EarthquakeSequence:
         self.Events = Events
         self.SubEvents = SubEvents
         
-        # Generate bin edges that stretch across whole time domain at the step of dt
-        time_bins=np.arange(0,T+dt,dt)
+        if dt != None:
+            # Generate bin edges that stretch across whole time domain at the step of dt
+            time_bins=np.arange(0,T+dt,dt)
+        else:
+            init_edges = np.append(np.array([0]),t_of_e)
+            init_edges = np.append(init_edges,np.array(T))
+            time_bins = _define_bin_edges(init_edges,min_dt,max_dt)
+            # Calculate the maximum timestep length for stability check
+            eff_max_dt = np.max(np.diff(time_bins))
+            # Generate list of output dts to be returned
+            dt_out = np.diff(time_bins)
+            # Check if this exceeds the total model duration and correct the last timestep if necessary
+            if np.sum(dt_out) > T:
+                rem = np.sum(dt_out) - T
+                if dt_out[-1] > rem:
+                    dt_out[-1] = dt_out[-1] - rem 
+
         # Find index of time bin for each event (subtract 1 to convert to index)
         time_ix=np.digitize(t_of_e,time_bins,right=True)-1
         # Count events in each bin
@@ -6460,16 +6603,25 @@ class EarthquakeSequence:
             elif type(self.grid)==HexModelGrid:
                 dt_max = self.grid.spacing/(0.5*max_horz_disp) 
 
-            if dt >= dt_max:
-                str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
-                warnings.resetwarnings()
-                warnings.warn(str,UserWarning)
+            if dt != None:
+                if dt >= dt_max:
+                    str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
+                    warnings.resetwarnings()
+                    warnings.warn(str,UserWarning)
+            else: 
+                if eff_max_dt >= dt_max:
+                    str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the "max_dt" to be equal or less than {np.floor(dt_max):.0f}'
+                    warnings.resetwarnings()
+                    warnings.warn(str,UserWarning)
+
+        if dt == None:
+            return dt_out
     
     
     def generate_fixed_mag_eq_sequence(self,T,dt,Mw_event,seed=1,annual_rate_dist='Poisson',rate_variance_mag=5,
                                        stay_on_fault=True,rupture_interseismic=False,center_loc='Uniform',verbose=True,
                                        simulate_aftershocks=False,Mw_min=4,b_d = 1,delta_m_star = 1.25, c = 0.1, p = 1.25,d = 4,
-                                       q = 1.35):
+                                       q = 1.35,min_dt=0,max_dt=np.inf):
         """
         Method for generating an earthquake sequence where every
         earthquake that occurs will have a fixed magnitude based on the provided
@@ -6480,8 +6632,13 @@ class EarthquakeSequence:
         ----------
         T : int
             Total model time. (yrs)
-        dt : int
-            Time step for the model that will use the earthquake sequence.
+        dt : float or None
+            Time step (yrs) for the model that will use the earthquake sequence. If 
+            providing None, this will generate a list of variable timestep lengths
+            that will (depending on values provided to the optional "min_dt" and "max_dt")
+            parameters, ensure timesteps are a length such that there will be one earthquake
+            per timestep and that the time between earthquakes will be the same as the "true"
+            event time in the catalog.
         Mw_event : float
             Moment magntude of the size of the repeating event. If this magnitude
             exceeds the maximum magnitude that can be hosted on the fault, then 
@@ -6558,10 +6715,18 @@ class EarthquakeSequence:
             The q parameter in the spatial Omori's law, see Turcotte et al., 2007
             for more detail. Paramater is only used if 'simulate_aftershocks' is True.
             The default is 1.35.
+        min_dt : float, optional
+            A minimum timestep length to enforce if generating variable timesteps, default is 0
+            which will not enforce a minimum timestep length. Only considered if "dt" is set to None.
+        max_dt : float, optional
+            A maximum timestep length to enforce if generating variable timesteps, default is inf which
+            will not enforce a maximum timestep length. Only considered if "dt" is set None.
 
         Returns
         -------
-        None.
+        dt_out : array of floats, optional.
+            Only output if "dt" is set to None. The output is a numpy array of floats to use as variable
+            timestep lengths for a model run. 
 
         """
 
@@ -6592,10 +6757,12 @@ class EarthquakeSequence:
             elif type(self.grid)==HexModelGrid:
                 dt_max = self.grid.spacing/(0.5*horz_d) 
 
-            if dt >= dt_max:
-                str = f'Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
-                warnings.resetwarnings()
-                warnings.warn(str,UserWarning)
+            if dt != None:
+                # Don't perform this check if using the variable timestep, will still check at the end
+                if dt >= dt_max:
+                    str = f'Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
+                    warnings.resetwarnings()
+                    warnings.warn(str,UserWarning)
 
         # Check inputs
         if (center_loc=='Uniform') | (center_loc=='Gaussian') | (center_loc=='Weighted'):
@@ -6861,8 +7028,23 @@ class EarthquakeSequence:
         self.Events = Events
         self.SubEvents = SubEvents
     
-        # Generate bin edges that stretch across whole time domain at the step of dt
-        time_bins=np.arange(0,T+dt,dt)
+        if dt != None:
+            # Generate bin edges that stretch across whole time domain at the step of dt
+            time_bins=np.arange(0,T+dt,dt)
+        else:
+            init_edges = np.append(np.array([0]),t_of_e)
+            init_edges = np.append(init_edges,np.array(T))
+            time_bins = _define_bin_edges(init_edges,min_dt,max_dt)
+            # Calculate the maximum timestep length for stability check
+            eff_max_dt = np.max(np.diff(time_bins))
+            # Generate list of output dts to be returned
+            dt_out = np.diff(time_bins)
+            # Check if this exceeds the total model duration and correct the last timestep if necessary
+            if np.sum(dt_out) > T:
+                rem = np.sum(dt_out) - T
+                if dt_out[-1] > rem:
+                    dt_out[-1] = dt_out[-1] - rem 
+
         # Find index of time bin for each event (subtract 1 to convert to index)
         time_ix=np.digitize(t_of_e,time_bins,right=True)-1
         # Count events in each bin
@@ -6898,17 +7080,26 @@ class EarthquakeSequence:
             elif type(self.grid)==HexModelGrid:
                 dt_max = self.grid.spacing/(0.5*max_horz_disp) 
 
-            if dt >= dt_max:
-                str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
-                warnings.resetwarnings()
-                warnings.warn(str,UserWarning)
+            if dt != None:
+                if dt >= dt_max:
+                    str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
+                    warnings.resetwarnings()
+                    warnings.warn(str,UserWarning)
+            else: 
+                if eff_max_dt >= dt_max:
+                    str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the "max_dt" to be equal or less than {np.floor(dt_max):.0f}'
+                    warnings.resetwarnings()
+                    warnings.warn(str,UserWarning)
+
+        if dt == None:
+            return dt_out
 
     def generate_variable_mag_eq_sequence(self,T,dt,num_events=10000,seed=1,freq_moment_dist='TrPR',
                                         Mw_min=4.0,Mw_max=None,Mw_cm=None,Mw_x=None,Mw_c=None,beta=2/3,over_max='remove',
                                         fill_method='repeat',annual_rate_dist='Poisson',rate_variance_mag=5,
                                         stay_on_fault=True,rupture_interseismic=False,center_loc='Uniform',verbose=True,
                                         simulate_aftershocks=False,b_d = 1,delta_m_star = 1.25, 
-                                        c = 0.1, p = 1.25,d = 4,q = 1.35):
+                                        c = 0.1, p = 1.25,d = 4,q = 1.35,min_dt = 0, max_dt = np.inf):
         """
         Method for generating a pseudo-random earthquake sequence where earthquake 
         magnitudes will vary between a provided minimum (Mw_min) and
@@ -6920,8 +7111,13 @@ class EarthquakeSequence:
         ----------
         T : int
             Total model time. (yrs)
-        dt : int
-            Time step for the model that will use the earthquake sequence.
+        dt : float or None
+            Time step (yrs) for the model that will use the earthquake sequence. If 
+            providing None, this will generate a list of variable timestep lengths
+            that will (depending on values provided to the optional "min_dt" and "max_dt")
+            parameters, ensure timesteps are a length such that there will be one earthquake
+            per timestep and that the time between earthquakes will be the same as the "true"
+            event time in the catalog.
         num_events : int, optional
             Original number of events to sample. The default is 10000.
         seed : int, optional
@@ -7050,10 +7246,18 @@ class EarthquakeSequence:
             The q parameter in the spatial Omori's law, see Turcotte et al., 2007
             for more detail. Paramater is only used if 'simulate_aftershocks' is True.
             The default is 1.35.
+        min_dt : float, optional
+            A minimum timestep length to enforce if generating variable timesteps, default is 0
+            which will not enforce a minimum timestep length. Only considered if "dt" is set to None.
+        max_dt : float, optional
+            A maximum timestep length to enforce if generating variable timesteps, default is inf which
+            will not enforce a maximum timestep length. Only considered if "dt" is set None.
 
         Returns
         -------
-        None.
+        dt_out : array of floats, optional.
+            Only output if "dt" is set to None. The output is a numpy array of floats to use as variable
+            timestep lengths for a model run. 
 
         """
 
@@ -7080,10 +7284,12 @@ class EarthquakeSequence:
             elif type(self.grid)==HexModelGrid:
                 dt_max = self.grid.spacing/(0.5*horz_d) 
 
-            if dt >= dt_max:
-                str = f'Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
-                warnings.resetwarnings()
-                warnings.warn(str,UserWarning)
+            if dt != None:
+                # Don't perform this check if using the variable timestep, will still check at the end
+                if dt >= dt_max:
+                    str = f'Input dt is too long for the maximum expected horizontal displacement of a single event to keep AdvectionSolverTVD stable, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
+                    warnings.resetwarnings()
+                    warnings.warn(str,UserWarning)
 
         # Check aftershocks and center_loc
         if (simulate_aftershocks) & (center_loc=='Weighted'):
@@ -7445,8 +7651,23 @@ class EarthquakeSequence:
         self.Events = Events
         self.SubEvents = SubEvents
     
-        # Generate bin edges that stretch across whole time domain at the step of dt
-        time_bins=np.arange(0,T+dt,dt)
+        if dt != None:
+            # Generate bin edges that stretch across whole time domain at the step of dt
+            time_bins=np.arange(0,T+dt,dt)
+        else:
+            init_edges = np.append(np.array([0]),t_of_e)
+            init_edges = np.append(init_edges,np.array(T))
+            time_bins = _define_bin_edges(init_edges,min_dt,max_dt)
+            # Calculate the maximum timestep length for stability check
+            eff_max_dt = np.max(np.diff(time_bins))
+            # Generate list of output dts to be returned
+            dt_out = np.diff(time_bins)
+            # Check if this exceeds the total model duration and correct the last timestep if necessary
+            if np.sum(dt_out) > T:
+                rem = np.sum(dt_out) - T
+                if dt_out[-1] > rem:
+                    dt_out[-1] = dt_out[-1] - rem 
+
         # Find index of time bin for each event (subtract 1 to convert to index)
         time_ix=np.digitize(t_of_e,time_bins,right=True)-1        
         # Count events in each bin
@@ -7482,10 +7703,19 @@ class EarthquakeSequence:
             elif type(self.grid)==HexModelGrid:
                 dt_max = self.grid.spacing/(0.5*max_horz_disp) 
 
-            if dt >= dt_max:
-                str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
-                warnings.resetwarnings()
-                warnings.warn(str,UserWarning)
+            if dt != None:
+                if dt >= dt_max:
+                    str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the timestep to be equal or less than {np.floor(dt_max):.0f}'
+                    warnings.resetwarnings()
+                    warnings.warn(str,UserWarning)
+            else: 
+                if eff_max_dt >= dt_max:
+                    str = f'Maximum possible horizontal displacement in a time step exceeds stability criteria for advection, consider reducing the "max_dt" to be equal or less than {np.floor(dt_max):.0f}'
+                    warnings.resetwarnings()
+                    warnings.warn(str,UserWarning)
+
+        if dt == None:
+            return dt_out
 
     def profile_parallel(self,num_samples=None):
         '''
@@ -7618,7 +7848,7 @@ class EarthquakeSequence:
 
         Parameters
         ----------
-        dt : int
+        dt : float
             Timestep in years.
 
         """
@@ -7634,21 +7864,25 @@ class EarthquakeSequence:
 
         # Check if dt has changed, if yes, update
         # Then determine index within time vector
-        if dt==self.dt:
-            ix = np.argwhere(self.time_bins==self.current_model_time)[0][0]
+        # This check is performed if using a constant timestep
+        if self.dt != None:
+            if dt==self.dt:
+                ix = np.argwhere(self.time_bins==self.current_model_time)[0][0]
+            else:
+                time_bins=np.arange(0,self.model_time+dt,dt)
+                # Find index of time bin for each event (subtract 1 to convert to index)
+                time_ix=np.digitize(self.Events['Cumulative_Time'],time_bins,right=True)-1
+                # Count events in each bin
+                num_bins=len(time_bins)-1
+                event_per_dt=np.bincount(time_ix,minlength=num_bins)
+
+                self.dt = dt 
+                self.time_bins = time_bins
+                self.time_ix = time_ix
+                self.event_per_dt = event_per_dt
+
+                ix = np.argwhere(self.time_bins==self.current_model_time)[0][0]
         else:
-            time_bins=np.arange(0,self.model_time+dt,dt)
-            # Find index of time bin for each event (subtract 1 to convert to index)
-            time_ix=np.digitize(self.Events['Cumulative_Time'],time_bins,right=True)-1
-            # Count events in each bin
-            num_bins=len(time_bins)-1
-            event_per_dt=np.bincount(time_ix,minlength=num_bins)
-
-            self.dt = dt 
-            self.time_bins = time_bins
-            self.time_ix = time_ix
-            self.event_per_dt = event_per_dt
-
             ix = np.argwhere(self.time_bins==self.current_model_time)[0][0]
 
         # Determine if any events occur in this timestep
@@ -7773,7 +8007,7 @@ class EarthquakeSequence:
                     elif type(self.grid)==HexModelGrid:
                         dt_max = self.grid.spacing/max_horz_disp 
 
-                    if self.dt >= dt_max:
+                    if dt >= dt_max:
                         str = f'Maximum horizontal displacement exceeded stability at model time {self.current_model_time:.0f}'
                         warnings.resetwarnings()
                         warnings.warn(str,UserWarning)
