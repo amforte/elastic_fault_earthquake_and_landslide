@@ -1,5 +1,5 @@
-# EFEL (Elastic Fault, Earthquake, and Landslide) Model v1.0 for Landlab 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.21744823.svg)](https://doi.org/10.5281/zenodo.21744823)
+# EFEL (Elastic Fault, Earthquake, and Landslide) Model v1.0.1 for Landlab 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25566082.svg)](https://doi.org/10.5281/zenodo.25566082)
 
 Written by Adam M. Forte - Department of Geology & Geophysics, Louisiana State University
 
